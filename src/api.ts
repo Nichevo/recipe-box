@@ -84,10 +84,30 @@ export interface CookLogEntry {
   note: string | null;
 }
 
+/** Fired when the Cloudflare Access sign-in has expired; the app shows a "Sign in again" bar. */
+export const SIGN_IN_EVENT = "recipe-box:sign-in";
+/** A real page load through the sign-in, which then comes back to the app. */
+export const SIGN_IN_URL = "/api/signin";
+
+export function needSignIn() {
+  window.dispatchEvent(new Event(SIGN_IN_EVENT));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: "same-origin", ...init });
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: "same-origin", ...init });
+  } catch (e) {
+    // An expired sign-in redirects to the Access login page, which a fetch can't follow.
+    if (navigator.onLine) {
+      needSignIn();
+      throw new Error("Your sign-in has expired. Sign in again to keep going.");
+    }
+    throw new Error(`You're offline. ${(e as Error).message}`);
+  }
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    const body = (await res.json().catch(() => null)) as { error?: string; signIn?: boolean } | null;
+    if (body?.signIn || res.status === 401) needSignIn();
     throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
   }
   return res.json() as Promise<T>;

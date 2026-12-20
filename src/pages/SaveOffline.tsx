@@ -40,6 +40,7 @@ export function SaveOffline() {
       const [list] = await Promise.all([listRecipes({}), listTags()]);
       setProgress({ done: 0, total: list.length });
       let done = 0;
+      let failed = 0;
       // A few at a time, so it's quick without hammering the server.
       const queue = [...list];
       const worker = async () => {
@@ -50,13 +51,25 @@ export function SaveOffline() {
             const photos = [d.hero_photo_id, ...d.photos.map((p) => p.id), ...d.steps.map((s) => s.photo_id)].filter((p): p is string => !!p);
             await Promise.all([...new Set(photos)].map((p) => fetch(photoUrl(p), { credentials: "same-origin" }).catch(() => null)));
           } catch {
-            /* skip this one; it can be saved next time */
+            // Skip this one; it can be saved next time.
+            failed++;
+            // Every request failing means the sign-in expired or the signal dropped: stop early.
+            if (failed >= 5 && failed === done + 1) stop.current = true;
           }
           setProgress({ done: ++done, total: list.length });
         }
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
-      if (!stop.current) {
+      if (failed && failed > done - failed) {
+        setError(
+          navigator.onLine
+            ? "Recipes couldn't be saved. Your sign-in may have expired: sign in again, then try once more."
+            : "You went offline while saving. Try again once you have a signal."
+        );
+      } else if (failed) {
+        setError(`${failed} recipe${failed === 1 ? "" : "s"} couldn't be saved. Try again to fill them in.`);
+      }
+      if (!stop.current && !failed) {
         const at = new Date().toISOString();
         try {
           localStorage.setItem(KEY, at);

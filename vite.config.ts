@@ -43,14 +43,54 @@ export default defineConfig({
             // "Save all for offline" in Settings fills this for every recipe.
             urlPattern: ({ url }) => url.pathname.startsWith("/api/recipes") || url.pathname === "/api/tags",
             handler: "NetworkFirst",
-            options: { cacheName: "api-recipes", networkTimeoutSeconds: 5, cacheableResponse: { statuses: [200] } }
+            options: {
+              cacheName: "api-recipes",
+              networkTimeoutSeconds: 5,
+              cacheableResponse: { statuses: [200] },
+              matchOptions: { ignoreVary: true },
+              plugins: [
+                {
+                  // No network and no saved copy: answer with a clear message
+                  // instead of the service worker's "no-response" error.
+                  // When the device is online, a failed request almost always means
+                  // the sign-in expired (the sign-in page can't be fetched by the app).
+                  handlerDidError: async () =>
+                    new Response(
+                      JSON.stringify(
+                        self.navigator.onLine
+                          ? { error: "Your sign-in has expired. Sign in again to keep going.", signIn: true }
+                          : { error: "You're offline and this isn't saved on this device yet.", offline: true }
+                      ),
+                      { status: 503, headers: { "Content-Type": "application/json" } }
+                    )
+                }
+              ]
+            }
           },
           {
             // The shopping list, pantry and meal plan, readable in the shop with no signal.
             urlPattern: ({ url, request }) =>
               request.method === "GET" && /^\/api\/(shopping|pantry|plan|settings)(\/|$)/.test(url.pathname),
             handler: "NetworkFirst",
-            options: { cacheName: "api-kitchen", networkTimeoutSeconds: 5, cacheableResponse: { statuses: [200] } }
+            options: {
+              cacheName: "api-kitchen",
+              networkTimeoutSeconds: 5,
+              cacheableResponse: { statuses: [200] },
+              matchOptions: { ignoreVary: true },
+              plugins: [
+                {
+                  handlerDidError: async () =>
+                    new Response(
+                      JSON.stringify(
+                        self.navigator.onLine
+                          ? { error: "Your sign-in has expired. Sign in again to keep going.", signIn: true }
+                          : { error: "You're offline and this isn't saved on this device yet.", offline: true }
+                      ),
+                      { status: 503, headers: { "Content-Type": "application/json" } }
+                    )
+                }
+              ]
+            }
           },
           {
             // Ticking things off the shopping list offline: sent when back online.
