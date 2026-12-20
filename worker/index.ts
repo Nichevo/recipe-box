@@ -25,6 +25,14 @@ app.get("/api/health", async (c) => {
   return c.json({ ok: true, recipes: row?.recipes ?? 0 });
 });
 
+// "Sign in again": a real page load, so Cloudflare Access can show its sign-in
+// page when the session has expired, then come back here and on to the app.
+app.get("/api/signin", (c) => {
+  const to = c.req.query("to") ?? "";
+  // Only ever back into this app: an in-app route like "#/recipe/…".
+  return c.redirect(/^#\/[\w\-/%?=&.]*$/.test(to) ? `/${to}` : "/", 302);
+});
+
 app.get("/api/tags", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT t.name, t.kind, (SELECT COUNT(*) FROM recipe_tags rt WHERE rt.tag_id = t.id) AS count

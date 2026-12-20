@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DisplayMode } from "../shared/units";
-import { getSettings, putSettings } from "./api";
+import { getSettings, putSettings, SIGN_IN_EVENT, SIGN_IN_URL } from "./api";
 import { AddChooser } from "./pages/AddChooser";
 import { Browse } from "./pages/Browse";
 import { EditRecipe } from "./pages/EditRecipe";
@@ -36,6 +36,13 @@ function readLocalUnits(): DisplayMode {
 export function App() {
   const route = useRoute();
   const [units, setUnits] = useState<DisplayMode>(readLocalUnits);
+  const [signIn, setSignIn] = useState(false);
+
+  useEffect(() => {
+    const show = () => setSignIn(true);
+    window.addEventListener(SIGN_IN_EVENT, show);
+    return () => window.removeEventListener(SIGN_IN_EVENT, show);
+  }, []);
 
   useEffect(() => {
     getSettings()
@@ -67,6 +74,14 @@ export function App() {
 
   return (
     <div className="app">
+      {signIn && (
+        <div className="signin-bar" role="alert">
+          <span>Your sign-in has expired.</span>
+          <a className="button" href={`${SIGN_IN_URL}?to=${encodeURIComponent(location.hash)}`}>
+            Sign in again
+          </a>
+        </div>
+      )}
       <main className="content">
         {route.page === "browse" && <Browse />}
         {route.page === "recipe" && <RecipePage id={route.id} units={units} onUnits={changeUnits} />}
