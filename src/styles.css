@@ -156,6 +156,8 @@ select.chip { appearance: auto; }
 .form label.switch-row { display: flex; flex-direction: row; font-weight: 400; gap: 10px; align-items: flex-start; padding: 8px 0; }
 .form label.switch-row input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
 .notice .button { margin-top: 8px; }
+.notice.binned { margin: 8px 0 16px; }
+.notice.binned p { margin: 0; }
 
 /* Scaling and cook mode */
 .scale-row { gap: 10px; align-items: center; margin: -4px 0 8px; }

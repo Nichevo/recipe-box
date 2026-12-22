@@ -1,4 +1,5 @@
 /** Combine the ingredients of several planned meals into one shopping list. */
+import { itemKey } from "./grocery";
 import { formatQuantity, parseIngredient } from "./ingredients";
 import { formatIngredientLine } from "./scale";
 
@@ -40,7 +41,7 @@ export function scaledText(l: Pick<PlannedIngredient, "original_text" | "factor"
 
 export function combineShopping(items: PlannedIngredient[]): ShoppingLine[] {
   const groups = new Map<string, PlannedIngredient[]>();
-  for (const i of items) groups.set(i.key.toLowerCase(), [...(groups.get(i.key.toLowerCase()) ?? []), i]);
+  for (const i of items) groups.set(itemKey(i.key), [...(groups.get(itemKey(i.key)) ?? []), i]);
   const out: ShoppingLine[] = [];
   for (const [key, list] of groups) {
     const recipes = [...new Set(list.map((l) => l.recipe))];

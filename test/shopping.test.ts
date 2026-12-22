@@ -82,6 +82,13 @@ describe("the shopping list", () => {
     expect((await list())[0]!.text).toBe("butter (760 g)");
   });
 
+  it("knows one egg from two recipes' worth of eggs", async () => {
+    const { add, list } = setup();
+    await add([{ text: "2 eggs", name: "eggs", recipe_id: "cake" }]);
+    expect(await add([{ text: "1 egg", name: "egg", recipe_id: "pie" }])).toEqual({ added: 0, updated: 1 });
+    expect((await list()).map((l) => l.text)).toEqual(["eggs (3)"]);
+  });
+
   it("starts a new line once the old one is ticked off, and copes with lines from before", async () => {
     const { sqlite, add, list } = setup();
     sqlite.exec("INSERT INTO shopping_items (id, text, name, recipe_id) VALUES ('old', '100 g butter', 'butter', 'cake')");

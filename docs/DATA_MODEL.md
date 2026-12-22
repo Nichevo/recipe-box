@@ -6,7 +6,7 @@ grocery purchases and has one latest price.
 
 | Table | Purpose |
 | --- | --- |
-| `recipes` | One row per recipe: title, times, servings, source, FODMAP rating, status (draft/published) |
+| `recipes` | One row per recipe: title, times, servings, source, FODMAP rating, status (draft/published). `deleted_at` is set while it is in the bin; the nightly job removes it for good after 30 days |
 | `recipe_ingredients` | Ingredient lines: quantity and unit as written, normalised metric amount, linked item |
 | `steps` | Ordered instructions, optional photo and timer |
 | `items` | Canonical ingredients: category, shelf life, FODMAP rating and per-group detail |
@@ -15,6 +15,8 @@ grocery purchases and has one latest price.
 | `photos` | Every image (hero, step, original book page) stored in R2 |
 | `purchases` | Food lines synced from the grocery log |
 | `pantry` | Manual overrides: have / out / always have |
+| `meal_plan` | Recipes planned for a day, and for how many |
+| `shopping_items` | The shopping list. `parts` (JSON) holds the amount each recipe, planned meal or person asked for, so a line can add them up |
 | `settings` | App settings such as AI provider switches and unit display |
 
 ## Quantities

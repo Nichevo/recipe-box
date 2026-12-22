@@ -145,7 +145,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
     <article className="recipe">
       <a className="back" href="#/">← Recipes</a>
       {recipe.deleted_at && (
-        <div className="notice">
+        <div className="notice binned">
           <p>This recipe is in the bin.</p>
           <button
             className="button"
@@ -217,7 +217,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
             Start cooking
           </button>
         )}
-        <PlanThis recipeId={recipe.id} servings={serves} />
+        {!recipe.deleted_at && <PlanThis recipeId={recipe.id} servings={serves} />}
       </div>
 
       <div className="row between">

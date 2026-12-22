@@ -157,6 +157,9 @@ function words(s: string): string[] {
   return w;
 }
 
+/** The same thing whatever its case or number: "Eggs" and "egg" share a key. */
+export const itemKey = (name: string): string => words(name).join(" ") || name.trim().toLowerCase();
+
 /**
  * Best grocery item for an ingredient: an exact name match, otherwise the
  * longest grocery name whose words all appear in the ingredient

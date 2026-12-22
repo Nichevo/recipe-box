@@ -1,3 +1,4 @@
+import { itemKey } from "../shared/grocery";
 import { aisleFor, lineText, mergeParts, partFromText, type ShoppingPart } from "../shared/shopping";
 
 interface Row {
@@ -43,9 +44,9 @@ export async function addToList(db: D1Database, lines: { name: string; parts: Sh
   // The same ingredient twice in one go ("butter" for the base and the icing) is one line.
   const wanted = new Map<string, { name: string; parts: ShoppingPart[] }>();
   for (const l of lines) {
-    const w = wanted.get(l.name.toLowerCase());
+    const w = wanted.get(itemKey(l.name));
     if (w) w.parts.push(...l.parts);
-    else wanted.set(l.name.toLowerCase(), { name: l.name, parts: [...l.parts] });
+    else wanted.set(itemKey(l.name), { name: l.name, parts: [...l.parts] });
   }
   const { results } = await db
     .prepare(
@@ -54,7 +55,10 @@ export async function addToList(db: D1Database, lines: { name: string; parts: Sh
     )
     .all<Row>();
   const open = new Map<string, Row>();
-  for (const r of results) if (!open.has((r.name ?? r.text).toLowerCase())) open.set((r.name ?? r.text).toLowerCase(), r);
+  for (const r of results) {
+    const key = itemKey(r.name ?? r.text);
+    if (!open.has(key)) open.set(key, r);
+  }
 
   const stmts: D1PreparedStatement[] = [];
   let added = 0;

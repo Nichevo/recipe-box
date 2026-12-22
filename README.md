@@ -6,9 +6,12 @@ installable web app (PWA).
 - Browse and search recipes, filter by diet tags (Keto, Vegetarian, Low FODMAP...)
 - Photos for each recipe and step, readable offline in the kitchen
 - Metric, imperial or as-written quantities
-- Planned: import from websites and book photos (Claude API or a local Ollama
-  model), pantry check and recipe costing from a grocery purchase log, Notion
-  import, nightly backup to Dropbox
+- Import from websites, book photos (Claude API or a local Ollama model) and Notion
+- Pantry check and recipe costing from a grocery purchase log, and what to cook
+  with food that is about to go off
+- Meal plan, and a shopping list by aisle that adds amounts together
+- Print or share a recipe; deleted recipes wait 30 days in a bin
+- Nightly backup to Dropbox
 
 ## Architecture
 

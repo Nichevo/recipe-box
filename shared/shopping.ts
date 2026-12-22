@@ -1,4 +1,5 @@
 /** Shopping list lines that add up amounts from several recipes, and which aisle they're in. */
+import { itemKey } from "./grocery";
 import { parseIngredient } from "./ingredients";
 import { combineShopping } from "./plan";
 
@@ -30,7 +31,7 @@ export function partFromText(text: string, from: Pick<ShoppingPart, "source" | "
 const sameSource = (a: ShoppingPart, b: ShoppingPart) =>
   a.source !== "manual" && a.source === b.source && (a.source === "plan" ? a.plan_id === b.plan_id : a.recipe_id === b.recipe_id);
 
-const plain = (p: ShoppingPart, name: string) => p.quantity === null && p.text.trim().toLowerCase() === name.trim().toLowerCase();
+const plain = (p: ShoppingPart, name: string) => p.quantity === null && itemKey(p.text) === itemKey(name);
 
 /**
  * Add amounts to a line, without counting the same meal twice:
