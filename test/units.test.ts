@@ -29,6 +29,10 @@ describe("displayQuantity", () => {
 });
 
 describe("convertTemperaturesInText", () => {
+  it("leaves temperatures already given both ways", () => {
+    expect(convertTemperaturesInText("Heat to 350°F (175°C)", "C")).toBe("Heat to 350°F (175°C)");
+    expect(convertTemperaturesInText("Heat to 180°C/350°F", "F")).toBe("Heat to 180°C/350°F");
+  });
   it("converts oven temperatures to the nearest 5 degrees", () => {
     expect(convertTemperaturesInText("Preheat the oven to 200°C", "F")).toBe("Preheat the oven to 390°F");
     expect(convertTemperaturesInText("Bake at 350 °F", "C")).toBe("Bake at 175°C");

@@ -13,6 +13,7 @@ import { dropboxConfigured, runBackup } from "./backup";
 import { fodmap } from "./routes/fodmap";
 import { applyGuide, refreshRecipeRatings } from "./fodmap";
 import { nightlySync } from "./grocery-sync";
+import { reparseIngredients } from "./reparse";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -30,7 +31,7 @@ app.get("/api/health", async (c) => {
 app.get("/api/signin", (c) => {
   const to = c.req.query("to") ?? "";
   // Only ever back into this app: an in-app route like "#/recipe/…".
-  return c.redirect(/^#\/[\w\-/%?=&.]*$/.test(to) ? `/${to}` : "/", 302);
+  return c.redirect(/^#\/[\w\-/%?=&.!~*'()]*$/.test(to) ? `/${to}` : "/", 302);
 });
 
 app.get("/api/tags", async (c) => {
@@ -65,6 +66,8 @@ export default {
   /** Nightly cron (see wrangler.jsonc): pick up new rows from the grocery sheet. */
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(nightlySync(env).catch((e) => console.error("Grocery sync failed:", e)));
+    // After an update that reads ingredient lines better, correct the saved ones (once).
+    ctx.waitUntil(reparseIngredients(env.DB).catch((e) => console.error("Re-reading ingredients failed:", e)));
     // Back up to Dropbox when it's connected (errors are shown in Settings).
     if (dropboxConfigured(env)) ctx.waitUntil(runBackup(env).catch((e) => console.error("Backup failed:", e.message)));
     // Rate any new ingredients from the built-in FODMAP guide.

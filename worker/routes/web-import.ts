@@ -15,10 +15,6 @@ webImport.post("/url", async (c) => {
   const url = typeof body.url === "string" ? body.url.trim() : "";
   if (!/^https?:\/\/[^\s]+$/i.test(url) || url.length > 2000) return c.json({ error: "That doesn't look like a web link" }, 400);
 
-  const existing = await c.env.DB.prepare("SELECT id, title FROM recipes WHERE source_url = ? LIMIT 1")
-    .bind(url)
-    .first<{ id: string; title: string }>();
-
   let res: Response;
   try {
     res = await fetch(url, {
@@ -42,5 +38,9 @@ webImport.post("/url", async (c) => {
   if (html.length > MAX_HTML) return c.json({ error: "That page is too large" }, 413);
 
   const recipe = parseRecipeHtml(html, res.url || url);
+  // Short and shared links lead on to the page's real address, which is what gets saved.
+  const existing = await c.env.DB.prepare("SELECT id, title FROM recipes WHERE source_url IN (?, ?) LIMIT 1")
+    .bind(url, recipe.sourceUrl)
+    .first<{ id: string; title: string }>();
   return c.json({ recipe, existing: existing ?? null });
 });

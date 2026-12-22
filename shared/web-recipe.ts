@@ -30,7 +30,7 @@ export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e: string) => {
     if (e[0] === "#") {
       const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     }
     return ENTITIES[e.toLowerCase()] ?? m;
   });
@@ -45,10 +45,10 @@ export function cleanText(s: unknown): string {
     .trim();
 }
 
-/** "PT1H30M" -> 90 */
+/** "PT1H30M" -> 90. Some sites write it out in full: "P0Y0M0DT1H30M0.000S". */
 export function isoMinutes(v: unknown): number | null {
   if (typeof v !== "string") return null;
-  const m = v.match(/^P(?:(\d+)D)?T?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+)S)?$/i);
+  const m = v.match(/^P(?:0+Y)?(?:0+M(?=.*T))?(?:(\d+)D)?T?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
   if (!m) return null;
   const mins = Number(m[1] ?? 0) * 1440 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) + Math.round(Number(m[4] ?? 0) / 60);
   return mins > 0 ? Math.round(mins) : null;
@@ -130,11 +130,12 @@ function servingsOf(v: unknown): number | null {
 
 function meta(html: string, name: string): string | null {
   const re = new RegExp(
-    `<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${name}["']`,
+    // The value ends at the same kind of quote it started with, so "Mum's cake" isn't cut short.
+    `<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=(?:"([^"]*)"|'([^']*)')|<meta[^>]+content=(?:"([^"]*)"|'([^']*)')[^>]*(?:property|name)=["']${name}["']`,
     "i"
   );
   const m = html.match(re);
-  const v = m?.[1] ?? m?.[2];
+  const v = m?.slice(1).find((x) => x !== undefined);
   return v ? cleanText(v) : null;
 }
 

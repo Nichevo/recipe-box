@@ -67,24 +67,50 @@ export function validateRecipe(body: unknown): RecipeInput {
   };
 }
 
-/** Find an item by name or alias, creating it if new. Returns id and FODMAP rating. */
-async function resolveItem(db: D1Database, name: string) {
-  const found = await db
-    .prepare(
-      `SELECT id, fodmap_rating FROM items WHERE name = ?1 COLLATE NOCASE
-       UNION ALL
-       SELECT i.id, i.fodmap_rating FROM item_aliases a JOIN items i ON i.id = a.item_id WHERE a.alias = ?1 COLLATE NOCASE
-       LIMIT 1`
-    )
-    .bind(name)
-    .first<{ id: string; fodmap_rating: FodmapRating | null }>();
-  if (found) return found;
-  const id = crypto.randomUUID();
-  await db.prepare("INSERT INTO items (id, name) VALUES (?, ?)").bind(id, name).run();
-  // Rate new ingredients from the built-in FODMAP guide straight away.
-  const facts = guideFacts(name);
-  if (facts) await setItemFodmap(db, id, facts, "guide").run();
-  return { id, fodmap_rating: facts?.rating ?? null, isNew: true };
+export interface ResolvedItem {
+  id: string;
+  fodmap_rating: FodmapRating | null;
+  isNew?: true;
+}
+
+/**
+ * Find items by name or alias, creating the new ones. Returns them by lower-case name.
+ * All names go in a few queries, because D1 limits how many a request may run.
+ */
+export async function resolveItems(db: D1Database, names: string[]): Promise<Map<string, ResolvedItem>> {
+  const wanted = [...new Set(names.map((n) => n.toLowerCase()))];
+  const out = new Map<string, ResolvedItem>();
+  if (!wanted.length) return out;
+  const lookups: D1PreparedStatement[] = [];
+  for (let i = 0; i < wanted.length; i += 90) {
+    const part = wanted.slice(i, i + 90);
+    const marks = part.map(() => "?").join(",");
+    lookups.push(
+      // Names after aliases, so a real name wins.
+      db
+        .prepare(`SELECT a.alias AS name, i.id, i.fodmap_rating FROM item_aliases a JOIN items i ON i.id = a.item_id WHERE a.alias IN (${marks})`)
+        .bind(...part),
+      db.prepare(`SELECT name, id, fodmap_rating FROM items WHERE name IN (${marks})`).bind(...part)
+    );
+  }
+  const found = await db.batch<{ name: string; id: string; fodmap_rating: FodmapRating | null }>(lookups);
+  for (const kind of [0, 1]) {
+    found.forEach((res, n) => {
+      if (n % 2 === kind) for (const r of res.results) out.set(r.name.toLowerCase(), { id: r.id, fodmap_rating: r.fodmap_rating });
+    });
+  }
+  const inserts: D1PreparedStatement[] = [];
+  for (const name of wanted) {
+    if (out.has(name)) continue;
+    const id = crypto.randomUUID();
+    inserts.push(db.prepare("INSERT INTO items (id, name) VALUES (?, ?)").bind(id, name));
+    // Rate new ingredients from the built-in FODMAP guide straight away.
+    const facts = guideFacts(name);
+    if (facts) inserts.push(setItemFodmap(db, id, facts, "guide"));
+    out.set(name, { id, fodmap_rating: facts?.rating ?? null, isNew: true });
+  }
+  if (inserts.length) await db.batch(inserts);
+  return out;
 }
 
 async function resolveTag(db: D1Database, name: string): Promise<string> {
@@ -98,8 +124,8 @@ async function resolveTag(db: D1Database, name: string): Promise<string> {
 /** Insert or replace a recipe with its ingredients, steps, tags and photo links. */
 export async function saveRecipe(db: D1Database, id: string, input: RecipeInput, isNew: boolean) {
   const parsed = parseIngredientBlock(input.ingredients_text);
-  const items: ({ id: string; fodmap_rating: FodmapRating | null } | null)[] = [];
-  for (const p of parsed) items.push(p.name ? await resolveItem(db, p.name.toLowerCase()) : null);
+  const byName = await resolveItems(db, parsed.flatMap((p) => (p.name ? [p.name] : [])));
+  const items = parsed.map((p) => byName.get(p.name.toLowerCase()) ?? null);
   const tagIds: string[] = [];
   for (const t of input.tags) tagIds.push(await resolveTag(db, t));
 
@@ -165,6 +191,6 @@ export async function saveRecipe(db: D1Database, id: string, input: RecipeInput,
   }
   await db.batch(stmts);
   // Link new ingredients to grocery items so pantry and cost work straight away.
-  const created = items.filter((i): i is NonNullable<typeof i> & { isNew: true } => !!i && "isNew" in i).map((i) => i.id);
+  const created = [...byName.values()].filter((i) => i.isNew).map((i) => i.id);
   if (created.length) await matchItems(db, created);
 }

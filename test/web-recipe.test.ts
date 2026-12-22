@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, firstUrl, isoMinutes, parseRecipeHtml } from "../shared/web-recipe";
+import { cleanText, decodeEntities, firstUrl, isoMinutes, parseRecipeHtml } from "../shared/web-recipe";
 
 const page = (ld: unknown, head = "") => `<html><head>${head}
 <script type="application/ld+json">${JSON.stringify(ld)}</script></head><body></body></html>`;
@@ -77,5 +77,20 @@ describe("parseRecipeHtml", () => {
     const html = `<html><head><title>Nice Cake | Blog</title><meta property="og:image" content="https://example.com/c.jpg"></head></html>`;
     const r = parseRecipeHtml(html, "https://www.example.com/cake");
     expect(r).toMatchObject({ title: "Nice Cake | Blog", imageUrl: "https://example.com/c.jpg", sourceName: "example.com", complete: false });
+  });
+});
+
+describe("untidy pages", () => {
+  it("reads times written out in full", () => {
+    expect(isoMinutes("P0Y0M0DT0H35M0.000S")).toBe(35);
+    expect(isoMinutes("PT1H30M")).toBe(90);
+    expect(isoMinutes("P0DT45M")).toBe(45);
+  });
+  it("keeps apostrophes in titles", () => {
+    expect(parseRecipeHtml(`<meta property="og:title" content="Mum's cake">`, "https://example.com/").title).toBe("Mum's cake");
+    expect(parseRecipeHtml(`<meta content='The "best" cake' property='og:title'>`, "https://example.com/").title).toBe('The "best" cake');
+  });
+  it("copes with impossible character codes", () => {
+    expect(decodeEntities("a &#99999999; b")).toBe("a &#99999999; b");
   });
 });

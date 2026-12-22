@@ -13,6 +13,10 @@ describe("combineShopping", () => {
     ]);
     expect(lines).toEqual([{ key: "chicken", text: "chicken thighs (1.4 kg)", recipes: ["A", "B"] }]);
   });
+  it("shows halves properly and scales odd units", () => {
+    expect(combineShopping([ing({ key: "onion", label: "onion", quantity: 0.5 })])[0]!.text).toBe("onion (½)");
+    expect(combineShopping([ing({ key: "tomatoes", label: "tomatoes", quantity: 2, unit: "can", original_text: "2 cans tomatoes", factor: 2 })])[0]!.text).toBe("4 cans tomatoes");
+  });
   it("adds counts and keeps odd units as written", () => {
     expect(combineShopping([ing({ key: "eggs", label: "eggs", quantity: 2 }), ing({ key: "eggs", label: "eggs", quantity: 3, factor: 0.5 })])[0]!.text).toBe("eggs (3½)");
     expect(combineShopping([ing({ key: "garlic", label: "garlic", quantity: 2, unit: "clove", original_text: "2 cloves garlic" })])[0]!.text).toBe("2 cloves garlic");

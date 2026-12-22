@@ -47,16 +47,20 @@ function parseNumber(token: string): number | null {
   if (!t) return null;
   if (t in UNICODE_FRACTIONS) return UNICODE_FRACTIONS[t]!;
   // "1½"
-  const mixedUnicode = t.match(/^(\d+)([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])$/);
+  const mixedUnicode = t.match(/^(\d+)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])$/);
   if (mixedUnicode) return Number(mixedUnicode[1]) + UNICODE_FRACTIONS[mixedUnicode[2]!]!;
   const frac = t.match(/^(\d+)\/(\d+)$/);
   if (frac) return Number(frac[2]) === 0 ? null : Number(frac[1]) / Number(frac[2]);
-  const n = Number(t.replace(",", "."));
+  // "1,000 g" is a thousand; "1,5 kg" is one and a half.
+  const n = Number(/^[1-9]\d{0,2}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", "."));
   return Number.isFinite(n) ? n : null;
 }
 
-const NUM = String.raw`(?:\d+[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+(?:[.,]\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+|\d*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])`;
-const QTY_RE = new RegExp(String.raw`^(${NUM})(?:\s*(?:-|–|to)\s*(${NUM}))?\s*`);
+// Fractions come before whole numbers, or "1/2 cup" would be read as 1.
+const NUM = String.raw`(?:\d*\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)`;
+const QTY_RE = new RegExp(String.raw`^(${NUM})(?:\s*(?:-|–|—|to)\s*(${NUM}))?\s*`);
+/** The same amount in other units, straight after the first: "100 g/3½ oz butter". */
+const ALT_AMOUNT_RE = new RegExp(String.raw`^\s*\/\s*${NUM}\s*([A-Za-z]+)\.?(?=\s|$)`);
 
 function parseQuantity(text: string): number | null {
   const parts = text.trim().split(/\s+/);
@@ -72,7 +76,8 @@ function parseQuantity(text: string): number | null {
 /** Parse one ingredient line. `section` is the current "For the sauce" heading. */
 export function parseIngredient(line: string, section: string | null = null): ParsedIngredient {
   const originalText = line.trim().replace(/^[-*•]\s*/, "");
-  let rest = originalText;
+  // "1⁄2" with a typographic fraction slash, and the doubled brackets some recipe sites use.
+  let rest = originalText.replace(/\u2044/g, "/").replace(/\({2,}/g, "(").replace(/\){2,}/g, ")");
 
   let quantity: number | null = null;
   let quantityMax: number | null = null;
@@ -80,6 +85,11 @@ export function parseIngredient(line: string, section: string | null = null): Pa
   if (q) {
     quantity = parseQuantity(q[1]!);
     quantityMax = q[2] ? parseQuantity(q[2]) : null;
+    if (quantity !== null && quantityMax !== null && quantityMax < 1 && Number.isInteger(quantity) && quantity > 0) {
+      // "2-1/2 cups" means two and a half, not a range.
+      quantity += quantityMax;
+      quantityMax = null;
+    }
     rest = rest.slice(q[0].length);
   }
 
@@ -87,7 +97,7 @@ export function parseIngredient(line: string, section: string | null = null): Pa
   if (quantity !== null || /^(pinch|dash|handful)\b/i.test(rest)) {
     // Try two-word units first ("fl oz"), then one word. "T" and "t" are case-sensitive.
     const two = rest.match(/^([A-Za-z]+\s[A-Za-z]+)\.?(?=\s|$)/);
-    const one = rest.match(/^([A-Za-z]+)\.?(?=\s|$|\))/);
+    const one = rest.match(/^([A-Za-z]+)\.?(?=\s|$|\)|\/)/);
     if (two && UNITS[two[1]!.toLowerCase()]) {
       unit = UNITS[two[1]!.toLowerCase()]!;
       rest = rest.slice(two[0].length);
@@ -99,6 +109,8 @@ export function parseIngredient(line: string, section: string | null = null): Pa
         rest = rest.slice(one[0].length);
       }
     }
+    const alt = unit ? rest.match(ALT_AMOUNT_RE) : null;
+    if (alt && UNITS[alt[1]!.toLowerCase()]) rest = rest.slice(alt[0].length);
     rest = rest.replace(/^\s*of\s+/i, "");
   }
 
@@ -157,7 +169,7 @@ export function formatQuantity(n: number): string {
   const whole = Math.floor(n);
   const frac = n - whole;
   const fractions: [number, string][] = [
-    [0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"]
+    [0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.375, "⅜"], [0.5, "½"], [0.625, "⅝"], [2 / 3, "⅔"], [0.75, "¾"], [0.875, "⅞"]
   ];
   for (const [value, glyph] of fractions) {
     if (Math.abs(frac - value) < 0.02) return whole ? `${whole}${glyph}` : glyph;

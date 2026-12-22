@@ -3,7 +3,7 @@
  * of servings. Lines without a readable quantity are shown as written.
  */
 import { formatQuantity, parseIngredient } from "./ingredients";
-import { displayQuantity, kitchenRound, type DisplayMode } from "./units";
+import { convertTo, displayQuantity, kitchenRound, type DisplayMode } from "./units";
 
 export interface IngredientLine {
   quantity: number | null;
@@ -13,8 +13,20 @@ export interface IngredientLine {
   original_text: string;
 }
 
-/** Units where the amount is a count of things, so halves and quarters make sense but not 0.37. */
-const roundFor = (n: number) => (n >= 10 ? Math.round(n) : kitchenRound(n));
+/** Units read off a scale or jug, where a third isn't a useful amount. */
+const METRIC = new Set(["g", "kg", "mg", "ml", "l"]);
+const PARTS = [1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1];
+const SMALL_PARTS = [1 / 8, 3 / 8, 5 / 8, 7 / 8, ...PARTS];
+
+/** Round cups, spoons and counts to a fraction there's a measure for: ⅓ cup, not 0.38. */
+function roundFor(n: number, unit: string): number {
+  if (n >= 10) return Math.round(n);
+  if (n <= 0 || METRIC.has(unit)) return kitchenRound(n);
+  const whole = Math.floor(n);
+  const part = n - whole;
+  const near = (whole ? [0, ...PARTS] : SMALL_PARTS).reduce((a, b) => (Math.abs(b - part) < Math.abs(a - part) ? b : a));
+  return whole + near;
+}
 
 const PLURAL: Record<string, string> = {
   cup: "cups", can: "cans", tin: "tins", clove: "cloves", bunch: "bunches", slice: "slices", sprig: "sprigs",
@@ -36,15 +48,16 @@ export function formatIngredientLine(i: IngredientLine, mode: DisplayMode, facto
     const d = displayQuantity(q, i.unit, mode);
     unit = d.unit;
     qty = d.quantity;
-    max = qMax !== null ? displayQuantity(qMax, i.unit, mode).quantity : null;
+    // Both ends of a range in the same unit: "12–16 oz", not "12–1 lb".
+    max = qMax !== null ? convertTo(qMax, i.unit, d.unit) : null;
     if (d.unit === i.unit) {
       // Not converted (e.g. cups in metric mode keep their unit): still round sensibly.
-      qty = roundFor(qty);
-      max = max !== null ? roundFor(max) : null;
+      qty = roundFor(q, unit);
+      max = qMax !== null ? roundFor(qMax, unit) : null;
     }
   } else {
-    qty = roundFor(q);
-    max = qMax !== null ? roundFor(qMax) : null;
+    qty = roundFor(q, unit);
+    max = qMax !== null ? roundFor(qMax, unit) : null;
   }
   const top = max ?? qty;
   if (top > 1 && PLURAL[unit]) unit = PLURAL[unit]!;

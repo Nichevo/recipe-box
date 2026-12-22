@@ -16,11 +16,13 @@ recipes.get("/", async (c) => {
   const where: string[] = ["r.status = 'published'"];
   const params: unknown[] = [];
 
-  if (q) {
+  // Every word must be in the title or an ingredient, in any order. (Not LIKE:
+  // D1 refuses patterns over 50 bytes, and % or _ would act as wildcards.)
+  for (const word of (q ?? "").split(/\s+/).filter(Boolean).slice(0, 8)) {
     where.push(
-      "(r.title LIKE ? OR EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.recipe_id = r.id AND ri.original_text LIKE ?))"
+      `(instr(lower(r.title), lower(?)) > 0 OR EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.recipe_id = r.id AND instr(lower(ri.original_text), lower(?)) > 0))`
     );
-    params.push(`%${q}%`, `%${q}%`);
+    params.push(word, word);
   }
   for (const tag of tags) {
     where.push(
@@ -176,7 +178,6 @@ recipes.put("/:id", async (c) => {
   }
 });
 
-/** DELETE /api/recipes/:id: remove a recipe and its photos. */
 /** PUT /api/recipes/:id/star { starred }: mark or unmark a recipe to make soon. */
 recipes.put("/:id/star", async (c) => {
   const body = await c.req.json<{ starred?: unknown }>().catch(() => ({}) as { starred?: unknown });
@@ -190,6 +191,7 @@ recipes.put("/:id/star", async (c) => {
   return c.json({ ok: true, starred });
 });
 
+/** DELETE /api/recipes/:id: remove a recipe and its photos. */
 recipes.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const { results } = await c.env.DB.prepare("SELECT r2_key FROM photos WHERE recipe_id = ?")
