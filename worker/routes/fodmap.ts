@@ -29,7 +29,7 @@ fodmap.get("/items", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT i.id, i.name, i.fodmap_rating, i.fodmap_fructans, i.fodmap_gos, i.fodmap_lactose, i.fodmap_fructose, i.fodmap_polyols,
             i.fodmap_safe_serving, i.fodmap_swap, i.fodmap_source, COUNT(DISTINCT ri.recipe_id) AS recipes
-     FROM items i JOIN recipe_ingredients ri ON ri.item_id = i.id GROUP BY i.id
+     FROM items i JOIN recipe_ingredients ri ON ri.item_id = i.id JOIN recipes r ON r.id = ri.recipe_id AND r.deleted_at IS NULL GROUP BY i.id
      ORDER BY i.fodmap_rating IS NOT NULL, CASE i.fodmap_rating WHEN 'high' THEN 0 WHEN 'moderate' THEN 1 ELSE 2 END, recipes DESC, i.name`
   ).all<ItemRow>();
   return c.json(

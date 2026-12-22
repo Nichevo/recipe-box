@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createRecipe, getRecipe, listTags, photoUrl, updateRecipe, uploadPhoto, type Tag } from "../api";
+import { ApiError, createRecipe, getRecipe, listTags, photoUrl, updateRecipe, uploadPhoto, type Tag } from "../api";
 import type { FodmapRating, RecipeInput } from "../../shared/types";
 import { parseIngredientBlock } from "../../shared/ingredients";
 import { preparePhoto } from "../photo";
@@ -65,6 +65,8 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [base, setBase] = useState<string | null>(null);
+  /** Someone else saved this recipe while it was being edited. */
+  const [conflict, setConflict] = useState(false);
   const [restored, setRestored] = useState<"yes" | "recipe-changed" | null>(null);
   /** The form as it was when opened, to tell whether anything has been changed. */
   const opened = useRef<string | null>(null);
@@ -88,6 +90,8 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
     setSteps(f.steps);
     setHero(f.hero);
     setOriginals(f.originals);
+    // Still based on the version they were made to, so saving notices if it has changed.
+    setBase(f.base);
   };
 
   const snapshot = JSON.stringify(form);
@@ -228,8 +232,9 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
     onRestart();
   };
 
-  const save = async () => {
+  const save = async (overwrite = false) => {
     setError(null);
+    setConflict(false);
     if (!title.trim()) {
       setError("Please give the recipe a title.");
       return;
@@ -259,11 +264,12 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
     };
     setBusy("Saving…");
     try {
-      const res = id ? await updateRecipe(id, body) : await createRecipe(body);
+      const res = id ? await updateRecipe(id, base && !overwrite ? { ...body, base_updated_at: base } : body) : await createRecipe(body);
       dropUnsaved(id);
       go(`#/recipe/${encodeURIComponent(res.id)}`);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && (e.body as { conflict?: boolean } | null)?.conflict) setConflict(true);
+      else setError((e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -296,7 +302,7 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
         <p className="notice">
           {restored === "yes"
             ? "These are your changes from before, not saved yet."
-            : "These are your changes from before, not saved yet. The recipe has been changed since then, and saving will replace that."}{" "}
+            : "These are your changes from before, not saved yet. The recipe itself has been changed since then."}{" "}
           <button type="button" className="link" onClick={discard}>
             Discard them
           </button>
@@ -446,9 +452,23 @@ function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
       {/* The error sits with the button, which is always in view; the end of the form may not be. */}
       <div className="sticky save-bar">
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="button primary" onClick={save} disabled={!!busy}>
-          {busy ?? "Save recipe"}
-        </button>
+        {conflict && id && (
+          <div className="notice conflict" role="alert">
+            <p>
+              <strong>Someone else changed this recipe while you were editing.</strong> Saving yours replaces their changes.
+            </p>
+            <div className="row">
+              <button className="button" onClick={() => void save(true)} disabled={!!busy}>Save mine anyway</button>
+              <a className="button" href={`#/recipe/${encodeURIComponent(id)}`}>See theirs</a>
+            </div>
+            <p className="muted small">Your edits are kept: tap Edit again to come back to them.</p>
+          </div>
+        )}
+        {!conflict && (
+          <button className="button primary" onClick={() => void save()} disabled={!!busy}>
+            {busy ?? "Save recipe"}
+          </button>
+        )}
       </div>
     </section>
   );

@@ -246,7 +246,7 @@ ai.post("/find", async (c) => {
   const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2).slice(0, 5);
   const { results: mine } = words.length
     ? await c.env.DB.prepare(
-        `SELECT id, title FROM recipes WHERE ${words.map(() => "instr(lower(title), lower(?)) > 0").join(" AND ")} ORDER BY title LIMIT 5`
+        `SELECT id, title FROM recipes WHERE deleted_at IS NULL AND ${words.map(() => "instr(lower(title), lower(?)) > 0").join(" AND ")} ORDER BY title LIMIT 5`
       )
         .bind(...words)
         .all<{ id: string; title: string }>()

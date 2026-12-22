@@ -28,7 +28,7 @@ function amountText(g: number, unit: "g" | "ml"): string {
 }
 
 /** The line as written, scaled for the servings planned ("2 cans tomatoes" for double is "4 cans tomatoes"). */
-function scaledText(l: PlannedIngredient): string {
+export function scaledText(l: Pick<PlannedIngredient, "original_text" | "factor">): string {
   if (l.factor === 1) return l.original_text;
   const p = parseIngredient(l.original_text);
   return formatIngredientLine(

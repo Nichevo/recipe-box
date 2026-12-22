@@ -3,6 +3,9 @@ import { PantryScanSchema } from "../../shared/ai-recipe";
 import { askAi, AiError, type AiImage } from "../ai";
 import type { Env } from "../env";
 import { groceryStatus, matchItems, syncChunk } from "../grocery-sync";
+import { addToList, shoppingList } from "../shopping";
+import { partFromText } from "../../shared/shopping";
+import { parseIngredient } from "../../shared/ingredients";
 import { pantryList, recipeKitchen } from "../kitchen";
 
 /** /api/grocery: the grocery sheet sync. */
@@ -33,7 +36,7 @@ grocery.get("/items", async (c) => {
 grocery.get("/links", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT i.name, i.grocery_item, i.grocery_item_manual AS manual, COUNT(DISTINCT ri.recipe_id) AS recipes
-     FROM items i JOIN recipe_ingredients ri ON ri.item_id = i.id GROUP BY i.id ORDER BY recipes DESC, i.name`
+     FROM items i JOIN recipe_ingredients ri ON ri.item_id = i.id JOIN recipes r ON r.id = ri.recipe_id AND r.deleted_at IS NULL GROUP BY i.id ORDER BY recipes DESC, i.name`
   ).all();
   return c.json(results);
 });
@@ -148,38 +151,31 @@ ${names.join("; ")}`,
 /** /api/shopping: the shopping list. */
 export const shopping = new Hono<{ Bindings: Env }>();
 
-shopping.get("/", async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT s.id, s.text, s.name, s.done, s.recipe_id, r.title AS recipe_title FROM shopping_items s
-     LEFT JOIN recipes r ON r.id = s.recipe_id ORDER BY s.done, s.created_at`
-  ).all();
-  return c.json(results);
-});
+shopping.get("/", async (c) => c.json(await shoppingList(c.env.DB)));
 
-/** POST /api/shopping { items: [{ text, name?, recipe_id? }] }. Skips things already on the list. */
+/**
+ * POST /api/shopping { items: [{ text, name?, recipe_id? }] }. Something that's
+ * already on the list gets its amount added to that line.
+ */
 shopping.post("/", async (c) => {
   const body = await c.req.json<{ items?: unknown }>().catch(() => null);
   const items = Array.isArray(body?.items) ? (body!.items as Record<string, unknown>[]) : null;
   if (!items || !items.length || items.length > 100) return c.json({ error: "Expected a list of items" }, 400);
-  const { results: open } = await c.env.DB.prepare("SELECT lower(coalesce(name, text)) AS k FROM shopping_items WHERE done = 0").all<{ k: string }>();
-  const have = new Set(open.map((o) => o.k));
-  const stmts: D1PreparedStatement[] = [];
-  for (const it of items) {
+  const ids = [...new Set(items.flatMap((i) => (typeof i.recipe_id === "string" ? [i.recipe_id] : [])))].slice(0, 90);
+  const { results: recipes } = ids.length
+    ? await c.env.DB.prepare(`SELECT id, title FROM recipes WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; title: string }>()
+    : { results: [] };
+  const titles = new Map(recipes.map((r) => [r.id, r.title]));
+  const lines = items.flatMap((it) => {
     const text = typeof it.text === "string" ? it.text.trim().slice(0, 300) : "";
-    if (!text) continue;
-    const name = typeof it.name === "string" ? it.name.trim().slice(0, 100) || null : null;
-    const key = (name ?? text).toLowerCase();
-    if (have.has(key)) continue;
-    have.add(key);
-    const recipeId = typeof it.recipe_id === "string" ? it.recipe_id : null;
-    stmts.push(
-      c.env.DB.prepare("INSERT INTO shopping_items (id, text, name, recipe_id) VALUES (?, ?, ?, (SELECT id FROM recipes WHERE id = ?))").bind(
-        crypto.randomUUID(), text, name, recipeId
-      )
-    );
-  }
-  if (stmts.length) await c.env.DB.batch(stmts);
-  return c.json({ added: stmts.length });
+    if (!text) return [];
+    const recipeId = typeof it.recipe_id === "string" && titles.has(it.recipe_id) ? it.recipe_id : null;
+    // Typed in: "500 g butter" goes with the butter already on the list.
+    const name = (typeof it.name === "string" && it.name.trim()) || parseIngredient(text).name;
+    const part = partFromText(text, { source: recipeId ? "recipe" : "manual", recipe_id: recipeId, recipe: recipeId ? titles.get(recipeId)! : null });
+    return [{ name: name.slice(0, 100), parts: [part] }];
+  });
+  return c.json(await addToList(c.env.DB, lines));
 });
 
 /** PUT /api/shopping/:id { done }: tick an item. Ticking also marks it as in the pantry. */

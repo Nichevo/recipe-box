@@ -278,6 +278,9 @@ select.chip { appearance: auto; }
 .signin-bar .button {
   white-space: nowrap;
 }
+.save-bar .conflict { border: 1px solid #e0a100; }
+.save-bar .conflict p { margin: 0 0 8px; }
+.save-bar .conflict .button { margin: 0 0 8px; }
 .save-bar .error {
   margin: 0 0 0.5rem;
 }
@@ -293,3 +296,30 @@ select.chip { appearance: auto; }
   background: #fff4e0;
   border-bottom: 1px solid #e8c88a;
 }
+
+/* --- Printed recipe card --- */
+.print-card { display: none; }
+@media print {
+  body:has(> .print-card) #root { display: none; }
+  :root { color-scheme: light; }
+  body { background: #fff; color: #000; }
+  @page { margin: 14mm; }
+  .print-card { display: block; font-size: 10.5pt; line-height: 1.4; color: #000; }
+  .print-card header { display: flex; justify-content: space-between; gap: 8mm; border-bottom: 1pt solid #999; padding-bottom: 4mm; margin-bottom: 4mm; }
+  .print-card h1 { font-size: 20pt; line-height: 1.15; margin: 0 0 2mm; }
+  .print-card h2 { font-size: 12pt; margin: 0 0 2mm; break-after: avoid; }
+  .print-card h3 { font-size: 10.5pt; color: #000; margin: 3mm 0 1mm; break-after: avoid; }
+  .print-card p { margin: 0 0 2mm; }
+  .print-card .facts, .print-card .source { color: #444; }
+  .print-card img { width: 45mm; height: 34mm; object-fit: cover; border-radius: 3mm; flex: none; }
+  .print-columns { display: grid; grid-template-columns: 1fr 1.9fr; gap: 8mm; margin-bottom: 4mm; }
+  .print-card ul { list-style: none; margin: 0; padding: 0; }
+  .print-card ul li { padding: 0.8mm 0; }
+  .print-card ol { margin: 0; padding-left: 5mm; }
+  .print-card ol li { margin-bottom: 2mm; }
+  .print-card li { break-inside: avoid; }
+}
+
+/* --- Use it up --- */
+.use-soon { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.use-soon .chip.now { border-color: #c0392b88; }

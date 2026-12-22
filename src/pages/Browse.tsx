@@ -165,6 +165,11 @@ export function Browse() {
         </>
       )}
       <ul className="cards">{recipes?.map(card)}</ul>
+      {recipes && (
+        <p className="muted small">
+          <a href="#/bin">Deleted recipes</a>
+        </p>
+      )}
     </section>
   );
 }

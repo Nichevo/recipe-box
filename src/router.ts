@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-/** Tiny hash router: #/, #/recipe/<id>, #/edit/<id>, #/new, #/add, #/import, #/link/<url>, #/scan, #/draft, #/settings, #/pantry[/shopping], #/fridge, #/links, #/plan[/make], #/find[/<words>] */
+/** Tiny hash router: #/, #/recipe/<id>, #/edit/<id>, #/new, #/add, #/import, #/link/<url>, #/scan, #/draft, #/settings, #/pantry[/shopping], #/fridge, #/links, #/plan[/make|/use], #/bin, #/find[/<words>] */
 export type Route =
   | { page: "browse" }
   | { page: "recipe"; id: string }
@@ -17,7 +17,8 @@ export type Route =
   | { page: "links" }
   | { page: "fodmap" }
   | { page: "tidy" }
-  | { page: "plan"; tab: "week" | "make" }
+  | { page: "bin" }
+  | { page: "plan"; tab: "week" | "make" | "use" }
   | { page: "find"; query?: string };
 
 /** decodeURIComponent, but a stray "%" in a link doesn't break the app. */
@@ -43,8 +44,8 @@ export function parseRoute(hash: string): Route {
   }
   if (page === "scan" || page === "draft" || page === "settings") return { page };
   if (page === "pantry") return { page: "pantry", tab: id === "shopping" ? "shopping" : "pantry" };
-  if (page === "fridge" || page === "links" || page === "fodmap" || page === "tidy") return { page };
-  if (page === "plan") return { page: "plan", tab: id === "make" ? "make" : "week" };
+  if (page === "fridge" || page === "links" || page === "fodmap" || page === "tidy" || page === "bin") return { page };
+  if (page === "plan") return { page: "plan", tab: id === "make" || id === "use" ? id : "week" };
   if (page === "find") return id ? { page: "find", query: decode(id) } : { page: "find" };
   return { page: "browse" };
 }

@@ -1,3 +1,4 @@
+import { useSoonDays } from "../shared/use-up";
 import { ingredientCost, pantryState, type PantryState, type PriceInfo } from "../shared/grocery";
 
 interface LastBought {
@@ -167,12 +168,18 @@ export async function kitchenFor(db: D1Database, recipeIds?: string[]) {
   return byRecipe;
 }
 
+/** Which of the `soon` foods (lower-case pantry names) a recipe uses. */
+function usedNames(list: { k: IngredientKitchen }[], soon: ReadonlySet<string>): string[] {
+  const names = list.flatMap(({ k }) => [k.grocery_item, k.name].flatMap((n) => (n && soon.has(lower(n)) ? [lower(n)] : [])));
+  return [...new Set(names)];
+}
+
 /** Recipes ranked by how much of them is already in the kitchen. */
-export async function whatCanIMake(db: D1Database) {
+export async function whatCanIMake(db: D1Database, soon: ReadonlySet<string> = new Set()) {
   const [byRecipe, { results: recipes }] = await Promise.all([
     kitchenFor(db),
     db
-      .prepare("SELECT id, title, hero_photo_id, prep_minutes, cook_minutes, fodmap_rating, starred_at FROM recipes WHERE status = 'published'")
+      .prepare("SELECT id, title, hero_photo_id, prep_minutes, cook_minutes, fodmap_rating, starred_at FROM recipes WHERE status = 'published' AND deleted_at IS NULL")
       .all<{ id: string; title: string; hero_photo_id: string | null; prep_minutes: number | null; cook_minutes: number | null; fodmap_rating: string | null; starred_at: string | null }>()
   ]);
   return recipes
@@ -190,7 +197,29 @@ export async function whatCanIMake(db: D1Database) {
       };
     })
     .filter((r) => r.total >= 2)
+    .map((r) => ({ ...r, uses: usedNames(byRecipe.get(r.id) ?? [], soon) }))
     .sort((a, b) => a.missing.length - b.missing.length || b.have / b.total - a.have / a.total || a.title.localeCompare(b.title));
+}
+
+/** Fresh food that should be used soon, most urgent first, and the recipes that use the most of it. */
+export async function useItUp(db: D1Database) {
+  const items = (await pantryList(db))
+    .flatMap((p) => {
+      const days = useSoonDays(p.name, p.state, {
+        manual: p.manual ? { status: p.manual, at: p.manualAt! } : null,
+        lastBought: p.lastBought ? { date: p.lastBought, category: p.category } : null
+      });
+      return days === null ? [] : [{ name: p.name, days, lastBought: p.lastBought }];
+    })
+    .sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
+  const recipes = items.length
+    ? (await whatCanIMake(db, new Set(items.map((i) => lower(i.name)))))
+        .filter((r) => r.uses.length)
+        // Already sorted by how little is missing; sorting again keeps that order within each group.
+        .sort((a, b) => b.uses.length - a.uses.length)
+        .slice(0, 40)
+    : [];
+  return { items, recipes };
 }
 
 /** Everything worth showing in the pantry: recent purchases plus anything set by hand. */
@@ -220,6 +249,7 @@ export async function pantryList(db: D1Database) {
           lastBought: e.lastBought ? { date: e.lastBought, category: e.category } : null
         }),
         manual: m?.status ?? null,
+        manualAt: m?.updated_at ?? null,
         source: m?.source ?? null
       };
     })

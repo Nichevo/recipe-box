@@ -39,7 +39,7 @@ webImport.post("/url", async (c) => {
 
   const recipe = parseRecipeHtml(html, res.url || url);
   // Short and shared links lead on to the page's real address, which is what gets saved.
-  const existing = await c.env.DB.prepare("SELECT id, title FROM recipes WHERE source_url IN (?, ?) LIMIT 1")
+  const existing = await c.env.DB.prepare("SELECT id, title FROM recipes WHERE source_url IN (?, ?) AND deleted_at IS NULL LIMIT 1")
     .bind(url, recipe.sourceUrl)
     .first<{ id: string; title: string }>();
   return c.json({ recipe, existing: existing ?? null });
