@@ -35,13 +35,14 @@ export function FindOnline({ initial }: { initial?: string }) {
     const r = await findRecipes(words);
     setResult(r);
     setBusy(false);
+    // Keep the search in the address so Back returns here.
+    history.replaceState(null, "", `#/find/${encodeURIComponent(words)}`);
+    if (r.error) return; // search again next time
     try {
       sessionStorage.setItem(CACHE, JSON.stringify({ query: words, result: r }));
     } catch {
       /* storage unavailable */
     }
-    // Keep the search in the address so Back returns here.
-    history.replaceState(null, "", `#/find/${encodeURIComponent(words)}`);
   };
 
   useEffect(() => {

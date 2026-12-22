@@ -2,6 +2,20 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+/**
+ * No answer from the network and no saved copy: reply with something the app can
+ * read instead of the service worker's "no-response" error. The app works out
+ * whether that means no signal or an expired sign-in (checkSession in src/api.ts).
+ * This function is copied into the service worker, so it can't use anything outside itself.
+ */
+const notSaved = {
+  handlerDidError: async () =>
+    new Response(JSON.stringify({ error: "This isn't saved on this device yet.", unreachable: true }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" }
+    })
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -48,23 +62,7 @@ export default defineConfig({
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
               matchOptions: { ignoreVary: true },
-              plugins: [
-                {
-                  // No network and no saved copy: answer with a clear message
-                  // instead of the service worker's "no-response" error.
-                  // When the device is online, a failed request almost always means
-                  // the sign-in expired (the sign-in page can't be fetched by the app).
-                  handlerDidError: async () =>
-                    new Response(
-                      JSON.stringify(
-                        self.navigator.onLine
-                          ? { error: "Your sign-in has expired. Sign in again to keep going.", signIn: true }
-                          : { error: "You're offline and this isn't saved on this device yet.", offline: true }
-                      ),
-                      { status: 503, headers: { "Content-Type": "application/json" } }
-                    )
-                }
-              ]
+              plugins: [notSaved]
             }
           },
           {
@@ -77,27 +75,8 @@ export default defineConfig({
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
               matchOptions: { ignoreVary: true },
-              plugins: [
-                {
-                  handlerDidError: async () =>
-                    new Response(
-                      JSON.stringify(
-                        self.navigator.onLine
-                          ? { error: "Your sign-in has expired. Sign in again to keep going.", signIn: true }
-                          : { error: "You're offline and this isn't saved on this device yet.", offline: true }
-                      ),
-                      { status: 503, headers: { "Content-Type": "application/json" } }
-                    )
-                }
-              ]
+              plugins: [notSaved]
             }
-          },
-          {
-            // Ticking things off the shopping list offline: sent when back online.
-            urlPattern: ({ url }) => url.pathname.startsWith("/api/shopping/"),
-            method: "PUT",
-            handler: "NetworkOnly",
-            options: { backgroundSync: { name: "shopping-ticks", options: { maxRetentionTime: 24 * 60 } } }
           },
           {
             urlPattern: ({ url }) => url.pathname.startsWith("/api/photos/"),

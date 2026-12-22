@@ -275,6 +275,12 @@ select.chip { appearance: auto; }
 .log-form { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .log-form textarea, .log-form input { width: 100%; }
 
+.signin-bar .button {
+  white-space: nowrap;
+}
+.save-bar .error {
+  margin: 0 0 0.5rem;
+}
 .signin-bar {
   position: sticky;
   top: 0;

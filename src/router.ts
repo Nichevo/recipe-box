@@ -20,23 +20,32 @@ export type Route =
   | { page: "plan"; tab: "week" | "make" }
   | { page: "find"; query?: string };
 
+/** decodeURIComponent, but a stray "%" in a link doesn't break the app. */
+function decode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 export function parseRoute(hash: string): Route {
   const [, page, id] = hash.replace(/^#/, "").split("/");
-  if (page === "recipe" && id) return { page: "recipe", id: decodeURIComponent(id) };
-  if (page === "edit" && id) return { page: "edit", id: decodeURIComponent(id) };
+  if (page === "recipe" && id) return { page: "recipe", id: decode(id) };
+  if (page === "edit" && id) return { page: "edit", id: decode(id) };
   if (page === "new") return { page: "new" };
   if (page === "add") return { page: "add" };
   if (page === "import") return { page: "import" };
   if (page === "link") {
     // The shared link is everything after "#/link/" (it may contain slashes).
     const rest = hash.replace(/^#?\/link\/?/, "");
-    return rest ? { page: "link", url: decodeURIComponent(rest) } : { page: "link" };
+    return rest ? { page: "link", url: decode(rest) } : { page: "link" };
   }
   if (page === "scan" || page === "draft" || page === "settings") return { page };
   if (page === "pantry") return { page: "pantry", tab: id === "shopping" ? "shopping" : "pantry" };
   if (page === "fridge" || page === "links" || page === "fodmap" || page === "tidy") return { page };
   if (page === "plan") return { page: "plan", tab: id === "make" ? "make" : "week" };
-  if (page === "find") return id ? { page: "find", query: decodeURIComponent(id) } : { page: "find" };
+  if (page === "find") return id ? { page: "find", query: decode(id) } : { page: "find" };
   return { page: "browse" };
 }
 

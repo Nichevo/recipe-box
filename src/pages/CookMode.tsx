@@ -56,10 +56,17 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
 export function CookMode(props: { recipe: RecipeDetail; units: DisplayMode; factor: number; onClose: (finished?: boolean) => void }) {
   const { recipe, units, factor } = props;
   useWakeLock();
-  const [step, setStep] = useStored<number>(`cook-step:${recipe.id}`, -1); // -1 = ingredients
+  const [savedStep, setStep] = useStored<number>(`cook-step:${recipe.id}`, -1); // -1 = ingredients
   const [ticked, setTicked] = useStored<string[]>(`cook-ticked:${recipe.id}`, []);
   const last = recipe.steps.length - 1;
-  const current = step >= 0 ? recipe.steps[Math.min(step, last)] : null;
+  const step = Math.min(savedStep, last); // the recipe may have lost steps since
+  const current = step >= 0 ? recipe.steps[step] : null;
+  const finish = () => {
+    // Start from the ingredients, with nothing ticked, next time.
+    setStep(-1);
+    setTicked([]);
+    props.onClose(true);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -124,7 +131,7 @@ export function CookMode(props: { recipe: RecipeDetail; units: DisplayMode; fact
             {step < 0 ? "Start cooking →" : "Next →"}
           </button>
         ) : (
-          <button className="button primary big" onClick={() => props.onClose(true)}>Finished</button>
+          <button className="button primary big" onClick={finish}>Finished</button>
         )}
       </footer>
     </div>

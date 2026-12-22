@@ -45,11 +45,13 @@ function Week() {
     let live = true;
     getPlan(from)
       .then((e) => live && setEntries(e))
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
   }, [from, version]);
+  // A problem with one week shouldn't stay on screen for the next.
+  useEffect(() => setError(null), [from]);
   const reload = () => setVersion((v) => v + 1);
 
   const add = async (day: string, r: RecipeSummary) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { ErrorBoundary } from "./ErrorBoundary";
 import type { DisplayMode } from "../shared/units";
-import { getSettings, putSettings, SIGN_IN_EVENT, SIGN_IN_URL } from "./api";
+import { checkSession, getSettings, putSettings, SIGN_IN_EVENT, SIGN_IN_URL } from "./api";
 import { AddChooser } from "./pages/AddChooser";
 import { Browse } from "./pages/Browse";
 import { EditRecipe } from "./pages/EditRecipe";
@@ -18,10 +19,13 @@ import { FindOnline } from "./pages/FindOnline";
 import { Fodmap } from "./pages/Fodmap";
 import { Tidy } from "./pages/Tidy";
 import { takeShareTarget, useRoute } from "./router";
+import { sendPending } from "./ticks";
 
 takeShareTarget();
 
 const UNITS_KEY = "units.display";
+/** How long to trust the last sign-in check when the app is brought back to the front. */
+const CHECK_EVERY = 5 * 60_000;
 
 function readLocalUnits(): DisplayMode {
   try {
@@ -39,9 +43,31 @@ export function App() {
   const [signIn, setSignIn] = useState(false);
 
   useEffect(() => {
-    const show = () => setSignIn(true);
+    const show = (e: Event) => setSignIn((e as CustomEvent<boolean>).detail);
     window.addEventListener(SIGN_IN_EVENT, show);
-    return () => window.removeEventListener(SIGN_IN_EVENT, show);
+    // The app opens from its saved copy, so nothing would mention an expired sign-in
+    // until a save failed. Check on opening, and on coming back after a while.
+    let last = 0;
+    const check = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine || Date.now() - last < CHECK_EVERY) return;
+      last = Date.now();
+      void checkSession().then((s) => {
+        if (s === "unreachable") last = 0;
+        if (s === "ok") void sendPending();
+      });
+    };
+    const online = () => {
+      last = 0;
+      check();
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", online);
+    return () => {
+      window.removeEventListener(SIGN_IN_EVENT, show);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", online);
+    };
   }, []);
 
   useEffect(() => {
@@ -76,30 +102,32 @@ export function App() {
     <div className="app">
       {signIn && (
         <div className="signin-bar" role="alert">
-          <span>Your sign-in has expired.</span>
+          <span>Your sign-in has expired. Recipe edits are kept.</span>
           <a className="button" href={`${SIGN_IN_URL}?to=${encodeURIComponent(location.hash)}`}>
             Sign in again
           </a>
         </div>
       )}
       <main className="content">
-        {route.page === "browse" && <Browse />}
-        {route.page === "recipe" && <RecipePage id={route.id} units={units} onUnits={changeUnits} />}
-        {route.page === "edit" && <EditRecipe key={route.id} id={route.id} />}
-        {route.page === "new" && <EditRecipe key="new" />}
-        {route.page === "add" && <AddChooser />}
-        {route.page === "import" && <ImportNotion />}
-        {route.page === "link" && <AddLink key={route.url ?? ""} initial={route.url} />}
-        {route.page === "scan" && <AddScan />}
-        {route.page === "draft" && <AddDraft />}
-        {route.page === "settings" && <Settings />}
-        {route.page === "pantry" && <PantryPage key={route.tab} tab={route.tab} />}
-        {route.page === "fridge" && <FridgeScan />}
-        {route.page === "links" && <Links />}
-        {route.page === "fodmap" && <Fodmap />}
-        {route.page === "tidy" && <Tidy />}
-        {route.page === "plan" && <PlanPage key={route.tab} tab={route.tab} />}
-        {route.page === "find" && <FindOnline key={route.query ?? ""} initial={route.query} />}
+        <ErrorBoundary key={JSON.stringify(route)}>
+          {route.page === "browse" && <Browse />}
+          {route.page === "recipe" && <RecipePage key={route.id} id={route.id} units={units} onUnits={changeUnits} />}
+          {route.page === "edit" && <EditRecipe key={route.id} id={route.id} />}
+          {route.page === "new" && <EditRecipe key="new" />}
+          {route.page === "add" && <AddChooser />}
+          {route.page === "import" && <ImportNotion />}
+          {route.page === "link" && <AddLink key={route.url ?? ""} initial={route.url} />}
+          {route.page === "scan" && <AddScan />}
+          {route.page === "draft" && <AddDraft />}
+          {route.page === "settings" && <Settings />}
+          {route.page === "pantry" && <PantryPage key={route.tab} tab={route.tab} />}
+          {route.page === "fridge" && <FridgeScan />}
+          {route.page === "links" && <Links />}
+          {route.page === "fodmap" && <Fodmap />}
+          {route.page === "tidy" && <Tidy />}
+          {route.page === "plan" && <PlanPage key={route.tab} tab={route.tab} />}
+          {route.page === "find" && <FindOnline key={route.query ?? ""} initial={route.query} />}
+        </ErrorBoundary>
       </main>
       <nav className="tabs" aria-label="Main">
         <a className={tab === "browse" ? "active" : ""} href="#/">Browse</a>

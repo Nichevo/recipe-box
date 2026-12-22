@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  addShopping, clearShoppingDone, getPantry, getShopping, groceryStatus, removeShopping, setPantry, syncAllGroceries, tickShopping,
+  ApiError, addShopping, clearShoppingDone, getPantry, getShopping, groceryStatus, removeShopping, setPantry, syncAllGroceries, tickShopping,
   type GroceryStatus, type PantryEntry, type PantryState, type ShoppingItem
 } from "../api";
+import { sendPending, setPending, withPending } from "../ticks";
 
 export const STATE_LABEL: Record<PantryState, string> = {
   have: "Have",
@@ -14,7 +15,7 @@ export const STATE_LABEL: Record<PantryState, string> = {
 
 export function ago(date: string | null): string {
   if (!date) return "";
-  const days = Math.round((Date.now() - Date.parse(`${date}T12:00:00Z`)) / 86400000);
+  const days = Math.round((Date.now() - Date.parse(`${date}T12:00:00`)) / 86400000);
   if (days <= 0) return "bought today";
   if (days === 1) return "bought yesterday";
   if (days < 14) return `bought ${days} days ago`;
@@ -39,8 +40,13 @@ function Shopping() {
   const [items, setItems] = useState<ShoppingItem[] | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const load = () => getShopping().then(setItems).catch((e: Error) => setError(e.message));
-  useEffect(() => void load(), []);
+  const load = () => getShopping().then((list) => setItems(withPending(list))).catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    void load();
+    void sendPending().then((n) => {
+      if (n) void load();
+    });
+  }, []);
 
   const add = async () => {
     const t = text.trim();
@@ -50,11 +56,22 @@ function Shopping() {
     void load();
   };
   const tick = async (it: ShoppingItem) => {
-    setItems((list) => list?.map((x) => (x.id === it.id ? { ...x, done: it.done ? 0 : 1 } : x)) ?? null);
-    await tickShopping(it.id, !it.done).catch((e: Error) =>
-      // Offline, the tick is kept and sent when the phone is back online.
-      setError(navigator.onLine ? e.message : "You're offline. Ticks are saved and sent when you're back online.")
-    );
+    const done = it.done ? 0 : 1;
+    setItems((list) => list?.map((x) => (x.id === it.id ? { ...x, done } : x)) ?? null);
+    setPending(it.id, null);
+    try {
+      await tickShopping(it.id, !!done);
+      setError(null);
+    } catch (e) {
+      if (e instanceof ApiError && !e.reached) {
+        // The tick is kept on the phone and sent when the app can be reached again.
+        setPending(it.id, done);
+        setError(`${e.message} Your ticks are kept and sent later.`);
+      } else {
+        setError((e as Error).message);
+        void load();
+      }
+    }
   };
 
   if (!items) return <p className="muted">{error ?? "Loading…"}</p>;
@@ -100,7 +117,7 @@ function Shopping() {
       {done.length > 0 && (
         <>
           <p className="muted small">Ticked items are marked as in the pantry.</p>
-          <button className="button" onClick={async () => { await clearShoppingDone(); void load(); }}>
+          <button className="button" onClick={async () => { await clearShoppingDone().catch((e: Error) => setError(e.message)); void load(); }}>
             Clear {done.length} ticked
           </button>
         </>
@@ -189,7 +206,7 @@ function PantryList() {
             const n = newName.trim();
             if (!n) return;
             setNewName("");
-            void setPantry([{ name: n, status: "have" }]).then(load);
+            void setPantry([{ name: n, status: "have" }]).then(load).catch((err: Error) => setError(err.message));
           }}
         >
           <input className="grow" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Add something you have…" />
