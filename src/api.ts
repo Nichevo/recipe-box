@@ -84,33 +84,70 @@ export interface CookLogEntry {
   note: string | null;
 }
 
-/** Fired when the Cloudflare Access sign-in has expired; the app shows a "Sign in again" bar. */
+/** Fired when the Cloudflare Access sign-in is found to have expired (detail true) or to be fine (detail false). */
 export const SIGN_IN_EVENT = "recipe-box:sign-in";
 /** A real page load through the sign-in, which then comes back to the app. */
 export const SIGN_IN_URL = "/api/signin";
 
-export function needSignIn() {
-  window.dispatchEvent(new Event(SIGN_IN_EVENT));
+const announce = (expired: boolean) => window.dispatchEvent(new CustomEvent(SIGN_IN_EVENT, { detail: expired }));
+
+export type Session = "ok" | "expired" | "unreachable";
+let checking: Promise<Session> | null = null;
+
+/**
+ * Is the sign-in still good? Cloudflare Access answers an expired one with a
+ * redirect to its sign-in page. A normal fetch reports that exactly like a lost
+ * connection, so ask without following redirects, which tells the two apart.
+ */
+export function checkSession(): Promise<Session> {
+  checking ??= (async (): Promise<Session> => {
+    try {
+      const res = await fetch("/api/health", {
+        credentials: "same-origin",
+        redirect: "manual",
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000)
+      });
+      const expired = res.type === "opaqueredirect" || res.status === 401;
+      announce(expired);
+      return expired ? "expired" : "ok";
+    } catch {
+      return "unreachable";
+    }
+  })().finally(() => (checking = null));
+  return checking;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(path, { credentials: "same-origin", ...init });
-  } catch (e) {
-    // An expired sign-in redirects to the Access login page, which a fetch can't follow.
-    if (navigator.onLine) {
-      needSignIn();
-      throw new Error("Your sign-in has expired. Sign in again to keep going.");
-    }
-    throw new Error(`You're offline. ${(e as Error).message}`);
+/** A failed request. `reached` is false when it never got to the app (no signal, or signed out). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly reached: boolean,
+    readonly body: unknown = null
+  ) {
+    super(message);
   }
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string; signIn?: boolean } | null;
-    if (body?.signIn || res.status === 401) needSignIn();
-    throw new Error(body?.error ?? `${res.status} ${res.statusText}`);
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+  const res = await fetch(path, { credentials: "same-origin", ...init }).catch(() => null);
+  const body: unknown = res ? await res.json().catch(() => null) : null;
+  if (res?.ok && body !== null) return body as T;
+  if (res?.status === 401) {
+    announce(true);
+    throw new ApiError("Your sign-in has expired. Sign in again to keep going.", false, body);
   }
-  return res.json() as Promise<T>;
+  // "unreachable" is the service worker's answer when there's no network and no saved copy.
+  const failed = body as { error?: string; unreachable?: boolean } | null;
+  if (res && !res.ok && !failed?.unreachable) throw new ApiError(failed?.error ?? `${res.status} ${res.statusText}`, true, body);
+
+  const session = navigator.onLine ? await checkSession() : "unreachable";
+  if (session === "expired") throw new ApiError("Your sign-in has expired. Sign in again to keep going.", false);
+  // Only a blip: reading again is always safe.
+  if (session === "ok" && !init?.method && !retried) return request<T>(path, init, true);
+  if (session === "ok") throw new ApiError("That didn't go through. Please try again.", false);
+  const where = navigator.onLine ? "Can't reach the app right now. Check your connection and try again." : "You're offline.";
+  throw new ApiError(failed?.unreachable ? `${where} This isn't saved on this device yet.` : where, false);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -320,10 +357,12 @@ export interface FindResult {
 }
 /** Errors carry the matching saved recipes and a plain web search link to fall back on. */
 export async function findRecipes(query: string): Promise<FindResult & { error?: string; searchUrl?: string }> {
-  const res = await fetch("/api/ai/find", { credentials: "same-origin", ...json("POST", { query }) });
-  const body = (await res.json().catch(() => null)) as (FindResult & { error?: string; searchUrl?: string }) | null;
-  if (res.ok && body) return body;
-  return { options: [], mine: body?.mine ?? [], error: body?.error ?? `${res.status} ${res.statusText}`, searchUrl: body?.searchUrl };
+  try {
+    return await request<FindResult>("/api/ai/find", json("POST", { query }));
+  } catch (e) {
+    const body = (e instanceof ApiError ? e.body : null) as Partial<FindResult & { searchUrl: string }> | null;
+    return { options: [], mine: body?.mine ?? [], error: (e as Error).message, searchUrl: body?.searchUrl };
+  }
 }
 
 // Dropbox backup

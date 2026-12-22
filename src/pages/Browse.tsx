@@ -18,21 +18,26 @@ export function Browse() {
   }, []);
 
   useEffect(() => {
+    // Ignore answers to an earlier search that arrive after a newer one was started.
+    let live = true;
     const t = setTimeout(() => {
       listRecipes({ q, tags: [...selected, course, cuisine].filter(Boolean), fodmap, maxNetCarbs: carbs })
         .then((r) => {
+          if (!live) return;
           setRecipes(r);
           setError(null);
         })
         .catch(async (e: Error) => {
           // Offline: search the saved full list on the device instead.
           const all = await listRecipes({}).catch(() => null);
+          if (!live) return;
           if (!all) return setError(e.message);
-          const words = q.trim().toLowerCase();
+          const words = q.toLowerCase().split(/\s+/).filter(Boolean);
           setRecipes(
             all.filter(
               (r) =>
-                (!words || r.title.toLowerCase().includes(words)) &&
+                words.every((w) => r.title.toLowerCase().includes(w)) &&
+                (!carbs || (r.net_carbs !== null && r.net_carbs <= Number(carbs))) &&
                 [...selected, course, cuisine].filter(Boolean).every((t) => r.tags.includes(t)) &&
                 (!fodmap || r.fodmap_rating === "low" || (fodmap === "moderate" && r.fodmap_rating === "moderate"))
             )
@@ -40,7 +45,10 @@ export function Browse() {
           setError(null);
         });
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [q, selected, course, cuisine, fodmap, carbs]);
 
   const toggle = (name: string) =>

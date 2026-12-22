@@ -138,13 +138,24 @@ export function singular(word: string): string {
   return word;
 }
 
-const words = (s: string) =>
+const split = (s: string) =>
   s
     .toLowerCase()
     .replace(/[^a-zà-ž0-9&\s-]/g, " ")
     .split(/[\s-]+/)
     .filter(Boolean)
     .map(singular);
+
+/** Matching compares every ingredient with every grocery name, so remember how each one splits. */
+const splits = new Map<string, string[]>();
+function words(s: string): string[] {
+  let w = splits.get(s);
+  if (!w) {
+    if (splits.size > 5000) splits.clear();
+    splits.set(s, (w = split(s)));
+  }
+  return w;
+}
 
 /**
  * Best grocery item for an ingredient: an exact name match, otherwise the

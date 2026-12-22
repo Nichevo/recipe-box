@@ -86,7 +86,7 @@ export function AddLink({ initial }: { initial?: string }) {
       }
       await open(res.recipe);
     } catch (e) {
-      setError(`${(e as Error).message}. You can still type the recipe in.`);
+      setError(`${(e as Error).message.replace(/\.$/, "")}. You can still type the recipe in.`);
       setBusy(null);
     }
   };

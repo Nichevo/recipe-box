@@ -14,6 +14,24 @@ describe("parseIngredient", () => {
     expect(parseIngredient("½ tsp. salt")).toMatchObject({ quantity: 0.5, unit: "tsp", name: "salt" });
     expect(parseIngredient("1½ tbsp olive oil")).toMatchObject({ quantity: 1.5, unit: "tbsp", name: "olive oil" });
   });
+  it("reads simple fractions, however they are written", () => {
+    expect(parseIngredient("1/2 cup milk")).toMatchObject({ quantity: 0.5, unit: "cup", name: "milk", metricAmount: 125 });
+    expect(parseIngredient("3/4 tsp salt")).toMatchObject({ quantity: 0.75, unit: "tsp", name: "salt" });
+    expect(parseIngredient("1⁄2 onion")).toMatchObject({ quantity: 0.5, unit: null, name: "onion" });
+    expect(parseIngredient("1 ½ cups flour")).toMatchObject({ quantity: 1.5, unit: "cup", name: "flour" });
+    expect(parseIngredient("2-1/2 cups flour")).toMatchObject({ quantity: 2.5, quantityMax: null, unit: "cup", name: "flour" });
+    expect(parseIngredient("1/2-1 cup water")).toMatchObject({ quantity: 0.5, quantityMax: 1, unit: "cup", name: "water" });
+  });
+  it("reads thousands and decimal commas", () => {
+    expect(parseIngredient("1,000 g flour")).toMatchObject({ quantity: 1000, unit: "g" });
+    expect(parseIngredient("1,5 kg potatoes")).toMatchObject({ quantity: 1.5, unit: "kg" });
+  });
+  it("copes with doubled brackets", () => {
+    expect(parseIngredient("1/2 tsp vanilla paste ((or 1 tsp extract))")).toMatchObject({ name: "vanilla paste", preparation: "or 1 tsp extract" });
+  });
+  it("uses the first of two amounts", () => {
+    expect(parseIngredient("100g/3½oz butter, softened")).toMatchObject({ quantity: 100, unit: "g", name: "butter", preparation: "softened" });
+  });
   it("handles ranges", () => {
     expect(parseIngredient("2-3 cloves garlic, crushed")).toMatchObject({ quantity: 2, quantityMax: 3, unit: "clove", name: "garlic", preparation: "crushed" });
   });

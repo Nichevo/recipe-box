@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getRecipe, listRecipes, listTags, photoUrl } from "../api";
+import { checkSession, getRecipe, listRecipes, listTags, photoUrl } from "../api";
 
 const KEY = "offline.savedAt";
 
@@ -37,6 +37,11 @@ export function SaveOffline() {
     // Ask the browser not to clear the saved recipes when space is short.
     await navigator.storage?.persist?.().catch(() => false);
     try {
+      // Signed out, every recipe would come from the old saved copy and look freshly saved.
+      const session = await checkSession();
+      if (session !== "ok") {
+        throw new Error(session === "expired" ? "Your sign-in has expired. Sign in again, then try once more." : "Can't reach the app right now. Try again when you have a signal.");
+      }
       const [list] = await Promise.all([listRecipes({}), listTags()]);
       setProgress({ done: 0, total: list.length });
       let done = 0;

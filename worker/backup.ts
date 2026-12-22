@@ -160,17 +160,23 @@ export async function runBackup(env: Env, opts: { force?: boolean } = {}): Promi
       .bind(cursor, PHOTOS_PER_RUN)
       .all<{ id: string; r2_key: string; k: string }>();
     let sent = 0;
-    for (const p of photos) {
-      const obj = await env.PHOTOS.get(p.r2_key);
-      if (obj) {
-        const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif" }[obj.httpMetadata?.contentType ?? ""] ?? "";
-        await upload(token, `/photos/${p.id}${ext}`, await obj.arrayBuffer());
-        sent++;
+    let reached = cursor;
+    try {
+      for (const p of photos) {
+        const obj = await env.PHOTOS.get(p.r2_key);
+        if (obj) {
+          const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif" }[obj.httpMetadata?.contentType ?? ""] ?? "";
+          await upload(token, `/photos/${p.id}${ext}`, await obj.arrayBuffer());
+          sent++;
+        }
+        reached = p.k;
       }
-      await putSetting(env.DB, PHOTO_CURSOR, p.k);
+    } finally {
+      // Saved once, not per photo: D1 limits how many queries a run may make.
+      if (reached !== cursor) await putSetting(env.DB, PHOTO_CURSOR, reached);
     }
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE created_at || '|' || id > ?")
-      .bind(photos.at(-1)?.k ?? cursor)
+      .bind(reached)
       .first<{ n: number }>();
     await putSetting(env.DB, LAST_KEY, new Date().toISOString());
     await putSetting(env.DB, ERROR_KEY, null);

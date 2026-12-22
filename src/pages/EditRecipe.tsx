@@ -5,6 +5,7 @@ import { parseIngredientBlock } from "../../shared/ingredients";
 import { preparePhoto } from "../photo";
 import { go } from "../router";
 import { takeDraft } from "../draft";
+import { dropUnsaved, keepUnsaved, readUnsaved } from "../unsaved";
 
 interface StepDraft {
   key: string;
@@ -14,7 +15,34 @@ interface StepDraft {
 
 const newStep = (text = ""): StepDraft => ({ key: crypto.randomUUID(), text, photo_id: null });
 
+/** Everything in the form, as kept on the device until it's saved. */
+interface FormState {
+  title: string;
+  summary: string;
+  servings: string;
+  prep: string;
+  cook: string;
+  sourceUrl: string;
+  sourceName: string;
+  sourceType: RecipeInput["source_type"];
+  notes: string;
+  fodmap: FodmapRating | "";
+  tags: string[];
+  ingredients: string;
+  steps: StepDraft[];
+  hero: string | null;
+  originals: string[];
+  /** The saved recipe's version these changes were made to. */
+  base: string | null;
+}
+
 export function EditRecipe({ id }: { id?: string }) {
+  // Discarding unsaved changes starts the form again.
+  const [round, setRound] = useState(0);
+  return <Form key={round} id={id} onRestart={() => setRound((n) => n + 1)} />;
+}
+
+function Form({ id, onRestart }: { id?: string; onRestart: () => void }) {
   const [loaded, setLoaded] = useState(!id);
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
@@ -36,6 +64,44 @@ export function EditRecipe({ id }: { id?: string }) {
   const [originals, setOriginals] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [base, setBase] = useState<string | null>(null);
+  const [restored, setRestored] = useState<"yes" | "recipe-changed" | null>(null);
+  /** The form as it was when opened, to tell whether anything has been changed. */
+  const opened = useRef<string | null>(null);
+
+  const form: FormState = {
+    title, summary, servings, prep, cook, sourceUrl, sourceName, sourceType, notes, fodmap, tags, ingredients, steps, hero, originals, base
+  };
+  const restore = (f: FormState) => {
+    setTitle(f.title);
+    setSummary(f.summary);
+    setServings(f.servings);
+    setPrep(f.prep);
+    setCook(f.cook);
+    setSourceUrl(f.sourceUrl);
+    setSourceName(f.sourceName);
+    setSourceType(f.sourceType);
+    setNotes(f.notes);
+    setFodmap(f.fodmap);
+    setTags(f.tags);
+    setIngredients(f.ingredients);
+    setSteps(f.steps);
+    setHero(f.hero);
+    setOriginals(f.originals);
+  };
+
+  const snapshot = JSON.stringify(form);
+  useEffect(() => {
+    if (!loaded) return;
+    const first = opened.current === null;
+    if (first) opened.current = snapshot;
+    // On first opening, leave what's kept alone: it's about to be put back in the form.
+    if (first && !fromDraft && !restored) return;
+    // What an "add" screen filled in, or was restored, isn't saved yet either.
+    if (snapshot !== opened.current || fromDraft || restored) keepUnsaved(id, form);
+    else dropUnsaved(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, snapshot, fromDraft, restored]);
 
   useEffect(() => {
     listTags().then(setAllTags).catch(() => setAllTags([]));
@@ -57,11 +123,18 @@ export function EditRecipe({ id }: { id?: string }) {
         setOriginals(d.original_photo_ids ?? []);
         setIngredients(d.ingredients_text ?? "");
         if (d.steps?.length) setSteps(d.steps.map((s) => ({ ...newStep(s.text), photo_id: s.photo_id ?? null })));
+      } else {
+        const kept = readUnsaved<FormState>();
+        if (kept) {
+          restore(kept);
+          setRestored("yes");
+        }
       }
       return;
     }
     getRecipe(id)
       .then((r) => {
+        setBase(r.updated_at);
         setTitle(r.title);
         setSummary(r.summary ?? "");
         setServings(r.servings?.toString() ?? "");
@@ -99,6 +172,12 @@ export function EditRecipe({ id }: { id?: string }) {
           if (d.ingredients_text) setIngredients(d.ingredients_text);
           // Keep step photos in place when tidying (matched by position).
           if (d.steps?.length) setSteps(d.steps.map((s, n) => ({ ...newStep(s.text), photo_id: d.replace ? (r.steps[n]?.photo_id ?? null) : null })));
+        } else {
+          const kept = readUnsaved<FormState>(id);
+          if (kept) {
+            restore(kept);
+            setRestored(kept.base === r.updated_at ? "yes" : "recipe-changed");
+          }
         }
         setLoaded(true);
       })
@@ -144,10 +223,21 @@ export function EditRecipe({ id }: { id?: string }) {
     return true;
   };
 
+  const discard = () => {
+    dropUnsaved(id);
+    onRestart();
+  };
+
   const save = async () => {
     setError(null);
     if (!title.trim()) {
       setError("Please give the recipe a title.");
+      return;
+    }
+    // "4-6" or "1 hour" can't be stored as a number, so say so rather than drop it.
+    const notNumber = [["Serves", servings], ["Prep", prep], ["Cook", cook]].find(([, v]) => v && !(Number(v) >= 0));
+    if (notNumber) {
+      setError(`${notNumber[0]} needs to be a plain number, like ${notNumber[0] === "Serves" ? "4" : "30"} (it says "${notNumber[1]}").`);
       return;
     }
     const body: RecipeInput = {
@@ -170,6 +260,7 @@ export function EditRecipe({ id }: { id?: string }) {
     setBusy("Saving…");
     try {
       const res = id ? await updateRecipe(id, body) : await createRecipe(body);
+      dropUnsaved(id);
       go(`#/recipe/${encodeURIComponent(res.id)}`);
     } catch (e) {
       setError((e as Error).message);
@@ -199,8 +290,18 @@ export function EditRecipe({ id }: { id?: string }) {
 
   return (
     <section className="form">
-      <a className="back" href={id ? `#/recipe/${encodeURIComponent(id)}` : "#/"}>← Cancel</a>
+      <a className="back" href={id ? `#/recipe/${encodeURIComponent(id)}` : "#/"} onClick={() => dropUnsaved(id)}>← Cancel</a>
       <h1>{id ? "Edit recipe" : "New recipe"}</h1>
+      {restored && (
+        <p className="notice">
+          {restored === "yes"
+            ? "These are your changes from before, not saved yet."
+            : "These are your changes from before, not saved yet. The recipe has been changed since then, and saving will replace that."}{" "}
+          <button type="button" className="link" onClick={discard}>
+            Discard them
+          </button>
+        </p>
+      )}
       {fromDraft && <p className="notice">Check the details below, then tap Save.</p>}
 
       <label>
@@ -210,7 +311,11 @@ export function EditRecipe({ id }: { id?: string }) {
 
       <div className="field">
         <span>Main photo</span>
-        <PhotoPicker photoId={hero} onPick={async (f) => setHero(await upload(f, "hero"))} onRemove={() => setHero(null)} />
+        <PhotoPicker photoId={hero} onPick={async (f) => {
+            // If the upload fails, the photo that was there stays.
+            const p = await upload(f, "hero");
+            if (p) setHero(p);
+          }} onRemove={() => setHero(null)} />
       </div>
 
       {originals.length > 0 && (
@@ -311,7 +416,10 @@ export function EditRecipe({ id }: { id?: string }) {
                 <PhotoPicker
                   small
                   photoId={s.photo_id}
-                  onPick={async (f) => updateStep(s.key, { photo_id: await upload(f, "step") })}
+                  onPick={async (f) => {
+                    const p = await upload(f, "step");
+                    if (p) updateStep(s.key, { photo_id: p });
+                  }}
                   onRemove={() => updateStep(s.key, { photo_id: null })}
                 />
                 {steps.length > 1 && (
@@ -335,8 +443,9 @@ export function EditRecipe({ id }: { id?: string }) {
         <input type="url" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="https://" />
       </label>
 
-      {error && <p className="error">{error}</p>}
-      <div className="row actions sticky">
+      {/* The error sits with the button, which is always in view; the end of the form may not be. */}
+      <div className="sticky save-bar">
+        {error && <p className="error" role="alert">{error}</p>}
         <button className="button primary" onClick={save} disabled={!!busy}>
           {busy ?? "Save recipe"}
         </button>

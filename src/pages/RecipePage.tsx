@@ -23,6 +23,7 @@ import { dayLabel, PlanThis } from "./Plan";
 export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayMode; onUnits: (m: DisplayMode) => void }) {
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [tidying, setTidying] = useState(false);
@@ -44,8 +45,12 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
 
   const remove = async () => {
     if (!confirm(`Delete "${recipe.title}"? This can't be undone.`)) return;
-    await deleteRecipe(recipe.id);
-    go("#/");
+    try {
+      await deleteRecipe(recipe.id);
+      go("#/");
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    }
   };
 
   const toggleStar = () => {
@@ -338,7 +343,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
         <p className="muted small">
           Source:{" "}
           <a href={recipe.source_url} target="_blank" rel="noopener noreferrer">
-            {recipe.source_name || new URL(recipe.source_url).hostname}
+            {recipe.source_name || hostOf(recipe.source_url)}
           </a>
         </p>
       )}
@@ -363,8 +368,18 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
         )}
         <button className="button danger" onClick={remove}>Delete</button>
       </div>
+      {deleteError && <p className="error">Couldn't delete it: {deleteError}</p>}
     </article>
   );
+}
+
+/** The website's name from its link, or the link itself if it isn't a proper one. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
 
 function groupBySection(rows: IngredientRow[]): [string | null, IngredientRow[]][] {

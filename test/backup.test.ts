@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { writeFileSync, mkdtempSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -7,19 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { runBackup, putSetting } from "../worker/backup";
 import type { Env } from "../worker/env";
-
-/** A small D1 stand-in over SQLite, with the app's migrations applied. */
-function fakeD1() {
-  const db = new DatabaseSync(":memory:");
-  for (const f of readdirSync("migrations").sort()) db.exec(readFileSync(join("migrations", f), "utf8"));
-  const prep = (sql: string, args: unknown[] = []) => ({
-    bind: (...a: unknown[]) => prep(sql, a),
-    all: async () => ({ results: db.prepare(sql).all(...(args as never[])) }),
-    first: async () => db.prepare(sql).get(...(args as never[])) ?? null,
-    run: async () => db.prepare(sql).run(...(args as never[]))
-  });
-  return { sqlite: db, d1: { prepare: (sql: string) => prep(sql), batch: async (s: { run: () => Promise<unknown> }[]) => Promise.all(s.map((x) => x.run())) } };
-}
+import { fakeD1 } from "./fake-d1";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -29,7 +17,7 @@ describe("Dropbox backup", () => {
     sqlite.exec("INSERT INTO recipes (id, title) VALUES ('r1', 'Test soup')");
     sqlite.exec("INSERT INTO photos (id, kind, r2_key, recipe_id) VALUES ('p1', 'hero', 'photos/p1', 'r1')");
     const env = {
-      DB: d1 as unknown as D1Database,
+      DB: d1,
       PHOTOS: { get: async () => ({ httpMetadata: { contentType: "image/jpeg" }, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }) } as unknown as R2Bucket,
       DROPBOX_APP_KEY: "k",
       DROPBOX_APP_SECRET: "s"

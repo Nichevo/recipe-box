@@ -40,9 +40,21 @@ and in your GitHub email settings tick **Keep my email addresses private**.
 Zero Trust → Access → Applications → Add → Self-hosted:
 
 - Application domain: your `APP_DOMAIN`
-- Session duration: 1 month
+- Session duration: **1 month** (Cloudflare's default is 24 hours, which means signing in every day)
 - Policy: Allow → Include → Emails → the family email addresses
 - Login method: One-time PIN (and Google, if you like)
+
+Three settings decide how often people have to sign in, and the first one that is
+set wins, so check all three say 1 month (the most Cloudflare allows):
+
+1. The policy: Access controls → Policies → the policy → Session Duration. "Same as
+   application session timeout" is fine.
+2. The application: Access controls → Applications → the application → Session Duration.
+3. The account: Access controls → Access settings → global session duration. With this
+   at 1 month, an expired application sign-in usually renews without a new code.
+
+A longer duration applies from the next sign-in. When it does run out, the app shows
+a "Sign in again" bar, and keeps whatever was being typed in a recipe.
 
 Copy the application's **AUD tag** and add two more GitHub Actions secrets. The
 deploy workflow copies them into the Worker on every deploy:

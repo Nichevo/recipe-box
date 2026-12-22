@@ -140,7 +140,8 @@ ai.get("/status", async (c) => c.json(aiStatus(c.env, await readAiSettings(c.env
 
 /**
  * POST /api/ai/scan (multipart: one or more "file" photos of a recipe).
- * Keeps each photo as an "original page" photo and returns a recipe draft to check.
+ * Returns a recipe draft to check, and keeps each photo as an "original page"
+ * photo once a recipe has been read from it.
  */
 ai.post("/scan", async (c) => {
   const form = await c.req.formData().catch(() => null);
@@ -153,16 +154,7 @@ ai.post("/scan", async (c) => {
   }
 
   const images: AiImage[] = [];
-  const photoIds: string[] = [];
-  for (const f of files) {
-    const bytes = await f.arrayBuffer();
-    const id = crypto.randomUUID();
-    const key = `photos/${id}`;
-    await c.env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: f.type } });
-    await c.env.DB.prepare("INSERT INTO photos (id, kind, r2_key) VALUES (?, 'original_page', ?)").bind(id, key).run();
-    photoIds.push(id);
-    images.push({ mediaType: f.type as AiImage["mediaType"], base64: toBase64(bytes) });
-  }
+  for (const f of files) images.push({ mediaType: f.type as AiImage["mediaType"], base64: toBase64(await f.arrayBuffer()) });
 
   try {
     const result = await runAi(c.env, {
@@ -171,6 +163,14 @@ ai.post("/scan", async (c) => {
       text: images.length > 1 ? `Transcribe the recipe in these ${images.length} photos, in order.` : "Transcribe the recipe in this photo.",
       images
     });
+    const photoIds: string[] = [];
+    for (const f of result.draft.ok ? files : []) {
+      const id = crypto.randomUUID();
+      const key = `photos/${id}`;
+      await c.env.PHOTOS.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: f.type } });
+      await c.env.DB.prepare("INSERT INTO photos (id, kind, r2_key) VALUES (?, 'original_page', ?)").bind(id, key).run();
+      photoIds.push(id);
+    }
     return c.json({ ...result, photo_ids: photoIds });
   } catch (e) {
     return aiFailure(c, e);
@@ -246,9 +246,9 @@ ai.post("/find", async (c) => {
   const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2).slice(0, 5);
   const { results: mine } = words.length
     ? await c.env.DB.prepare(
-        `SELECT id, title FROM recipes WHERE ${words.map(() => "title LIKE ?").join(" AND ")} ORDER BY title LIMIT 5`
+        `SELECT id, title FROM recipes WHERE ${words.map(() => "instr(lower(title), lower(?)) > 0").join(" AND ")} ORDER BY title LIMIT 5`
       )
-        .bind(...words.map((w) => `%${w}%`))
+        .bind(...words)
         .all<{ id: string; title: string }>()
     : { results: [] as { id: string; title: string }[] };
   try {

@@ -17,10 +17,36 @@ interface TimersApi {
 
 const Ctx = createContext<TimersApi | null>(null);
 
+let audio: AudioContext | null = null;
+/**
+ * iPads and iPhones only allow sound that a tap has switched on, so this runs
+ * when a timer is started rather than when it goes off.
+ */
+function unlockSound() {
+  try {
+    audio ??= new AudioContext();
+    void audio.resume().catch(() => {});
+  } catch {
+    /* no audio */
+  }
+}
+
+const KEY = "timers";
+/** Timers survive a reload (e.g. signing in again). Ones that ended over an hour ago are dropped. */
+function readTimers(): Timer[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? "[]") as Timer[];
+    return list.filter((t) => !t.done && t.endsAt > Date.now() - 3600_000);
+  } catch {
+    return [];
+  }
+}
+
 /** A short beep pattern, without needing a sound file. */
 function beep() {
   try {
-    const ac = new AudioContext();
+    unlockSound();
+    const ac = audio!;
     [0, 0.35, 0.7].forEach((t) => {
       const o = ac.createOscillator();
       const g = ac.createGain();
@@ -31,7 +57,6 @@ function beep() {
       o.start(ac.currentTime + t);
       o.stop(ac.currentTime + t + 0.3);
     });
-    setTimeout(() => void ac.close(), 1500);
   } catch {
     /* no audio */
   }
@@ -40,10 +65,18 @@ function beep() {
 
 /** Kitchen timers that keep running while you move between recipes and steps. */
 export function TimersProvider({ children }: { children: ReactNode }) {
-  const [timers, setTimers] = useState<Timer[]>([]);
+  const [timers, setTimers] = useState<Timer[]>(readTimers);
   const [, tick] = useState(0);
   const timersRef = useRef(timers);
   timersRef.current = timers;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(timers));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [timers]);
 
   useEffect(() => {
     if (!timers.some((t) => !t.done)) return;
@@ -60,8 +93,10 @@ export function TimersProvider({ children }: { children: ReactNode }) {
 
   const api: TimersApi = {
     timers,
-    start: (label, seconds) =>
-      setTimers((ts) => [...ts, { id: crypto.randomUUID(), label, endsAt: Date.now() + seconds * 1000, total: seconds, done: false }]),
+    start: (label, seconds) => {
+      unlockSound();
+      setTimers((ts) => [...ts, { id: crypto.randomUUID(), label, endsAt: Date.now() + seconds * 1000, total: seconds, done: false }]);
+    },
     stop: (id) => setTimers((ts) => ts.filter((t) => t.id !== id))
   };
   return (

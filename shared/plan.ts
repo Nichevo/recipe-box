@@ -1,4 +1,6 @@
 /** Combine the ingredients of several planned meals into one shopping list. */
+import { formatQuantity, parseIngredient } from "./ingredients";
+import { formatIngredientLine } from "./scale";
 
 export interface PlannedIngredient {
   key: string; // grocery item or ingredient name, used to merge lines
@@ -25,6 +27,17 @@ function amountText(g: number, unit: "g" | "ml"): string {
   return `${round(g)} ${unit}`;
 }
 
+/** The line as written, scaled for the servings planned ("2 cans tomatoes" for double is "4 cans tomatoes"). */
+function scaledText(l: PlannedIngredient): string {
+  if (l.factor === 1) return l.original_text;
+  const p = parseIngredient(l.original_text);
+  return formatIngredientLine(
+    { quantity: p.quantity, quantity_max: p.quantityMax, unit: p.unit, preparation: p.preparation, original_text: l.original_text },
+    "as_written",
+    l.factor
+  );
+}
+
 export function combineShopping(items: PlannedIngredient[]): ShoppingLine[] {
   const groups = new Map<string, PlannedIngredient[]>();
   for (const i of items) groups.set(i.key.toLowerCase(), [...(groups.get(i.key.toLowerCase()) ?? []), i]);
@@ -38,12 +51,12 @@ export function combineShopping(items: PlannedIngredient[]): ShoppingLine[] {
       if (total > 0) parts.push(amountText(total, unit));
     }
     const count = list.filter((l) => l.metric_amount === null && !l.unit && l.quantity !== null).reduce((a, l) => a + l.quantity! * l.factor, 0);
-    if (count > 0) parts.push(String(Math.ceil(count * 4) / 4).replace(/\.25$/, "¼").replace(/\.5$/, "½").replace(/\.75$/, "¾"));
+    if (count > 0) parts.push(formatQuantity(Math.ceil(count * 4 - 1e-6) / 4));
     const other = list.filter((l) => !(l.metric_amount !== null && (l.metric_unit === "g" || l.metric_unit === "ml")) && !(l.metric_amount === null && !l.unit && l.quantity !== null));
     const label = list[0]!.label;
     let text = parts.length ? `${label} (${parts.join(" + ")})` : label;
-    if (other.length && parts.length) text += ` + ${other.map((o) => o.original_text).join("; ")}`;
-    else if (other.length) text = other.length === 1 ? other[0]!.original_text : `${label} (${other.map((o) => o.original_text).join("; ")})`;
+    if (other.length && parts.length) text += ` + ${other.map(scaledText).join("; ")}`;
+    else if (other.length) text = other.length === 1 ? scaledText(other[0]!) : `${label} (${other.map(scaledText).join("; ")})`;
     out.push({ key, text, recipes });
   }
   return out.sort((a, b) => a.key.localeCompare(b.key));
