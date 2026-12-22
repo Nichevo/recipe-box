@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addShopping, aiScanRecipe, deleteRecipe, getRecipe, listTags, recipeKitchen, type RecipeKitchen, starRecipe, photoUrl, type IngredientRow, type RecipeDetail } from "../api";
+import { addedNote, addShopping, restoreRecipe, aiScanRecipe, deleteRecipe, getRecipe, listTags, recipeKitchen, type RecipeKitchen, starRecipe, photoUrl, type IngredientRow, type RecipeDetail } from "../api";
 import { formatQuantity } from "../../shared/ingredients";
 import { formatIngredientLine } from "../../shared/scale";
 import { convertTemperaturesInText, type DisplayMode } from "../../shared/units";
@@ -13,6 +13,7 @@ import { draftToInput } from "../ai-draft";
 import { setDraft } from "../draft";
 import { totalTime } from "./Browse";
 import { NutritionBox } from "./NutritionBox";
+import { PrintAndShare } from "./RecipeCard";
 
 import { GROUP_LABEL } from "../../shared/fodmap-guide";
 
@@ -44,7 +45,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
   if (!recipe) return <p className="muted">Loading…</p>;
 
   const remove = async () => {
-    if (!confirm(`Delete "${recipe.title}"? This can't be undone.`)) return;
+    if (!confirm(`Move "${recipe.title}" to the bin? You can restore it for 30 days.`)) return;
     try {
       await deleteRecipe(recipe.id);
       go("#/");
@@ -127,7 +128,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
       setListNote(e.message);
       return null;
     });
-    if (res) setListNote(res.added ? `Added ${res.added} to the shopping list.` : "Already on the shopping list.");
+    if (res) setListNote(addedNote(res));
   };
   const time = totalTime(recipe.prep_minutes, recipe.cook_minutes);
   // Moderate and high ingredients, once each, worst first.
@@ -143,6 +144,21 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
   return (
     <article className="recipe">
       <a className="back" href="#/">← Recipes</a>
+      {recipe.deleted_at && (
+        <div className="notice binned">
+          <p>This recipe is in the bin.</p>
+          <button
+            className="button"
+            onClick={() =>
+              void restoreRecipe(recipe.id)
+                .then(() => setRecipe({ ...recipe, deleted_at: null }))
+                .catch((e: Error) => setDeleteError(e.message))
+            }
+          >
+            Restore
+          </button>
+        </div>
+      )}
       {recipe.hero_photo_id && <img className="hero" src={photoUrl(recipe.hero_photo_id)} alt="" />}
       <div className="row between title-row">
         <h1>{recipe.title}</h1>
@@ -201,7 +217,7 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
             Start cooking
           </button>
         )}
-        <PlanThis recipeId={recipe.id} servings={serves} />
+        {!recipe.deleted_at && <PlanThis recipeId={recipe.id} servings={serves} />}
       </div>
 
       <div className="row between">
@@ -360,15 +376,16 @@ export function RecipePage({ id, units, onUnits }: { id: string; units: DisplayM
       />
 
       <div className="row actions">
-        <a className="button" href={`#/edit/${encodeURIComponent(recipe.id)}`}>Edit</a>
+        {!recipe.deleted_at && <a className="button" href={`#/edit/${encodeURIComponent(recipe.id)}`}>Edit</a>}
+        <PrintAndShare recipe={recipe} units={units} factor={factor} />
         {!photoOnly && reasons.length === 0 && (recipe.ingredients.length > 0 || recipe.steps.length > 0) && (
           <button className="button" disabled={tidying} onClick={() => void tidy()}>
             {tidying ? "Tidying…" : "Tidy with AI"}
           </button>
         )}
-        <button className="button danger" onClick={remove}>Delete</button>
+        {!recipe.deleted_at && <button className="button danger" onClick={remove}>Delete</button>}
       </div>
-      {deleteError && <p className="error">Couldn't delete it: {deleteError}</p>}
+      {deleteError && <p className="error">That didn't work: {deleteError}</p>}
     </article>
   );
 }

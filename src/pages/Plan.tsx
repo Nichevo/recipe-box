@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, weekStart } from "../../shared/plan";
 import {
-  addPlanShopping, addToPlan, getPlan, listRecipes, photoUrl, planShopping, removeFromPlan, updatePlan, whatCanIMake,
-  type Makeable, type PlanEntry, type RecipeSummary
+  addedNote, addPlanShopping, addToPlan, getPlan, listRecipes, photoUrl, planShopping, removeFromPlan, updatePlan, whatCanIMake,
+  setPantry, useItUp, type Makeable, type PlanEntry, type RecipeSummary, type UseUp
 } from "../api";
 
 /** Today in the device's time zone, as YYYY-MM-DD. */
@@ -18,15 +18,16 @@ export function nextDays(n = 7) {
   return Array.from({ length: n }, (_, i) => addDays(t, i));
 }
 
-export function PlanPage({ tab }: { tab: "week" | "make" }) {
+export function PlanPage({ tab }: { tab: "week" | "make" | "use" }) {
   return (
     <section className="form">
-      <h1>{tab === "week" ? "Meal plan" : "What can I make?"}</h1>
+      <h1>{tab === "week" ? "Meal plan" : tab === "make" ? "What can I make?" : "Use it up"}</h1>
       <div className="segmented page-switch" role="tablist">
         <a role="tab" className={tab === "week" ? "on" : ""} href="#/plan">This week</a>
         <a role="tab" className={tab === "make" ? "on" : ""} href="#/plan/make">What can I make?</a>
+        <a role="tab" className={tab === "use" ? "on" : ""} href="#/plan/use">Use it up</a>
       </div>
-      {tab === "week" ? <Week /> : <Make />}
+      {tab === "week" ? <Week /> : tab === "make" ? <Make /> : <UseItUp />}
     </section>
   );
 }
@@ -191,7 +192,7 @@ function WeekShopping({ from, version }: { from: string; version: number }) {
     setBusy(true);
     try {
       const r = await addPlanShopping(from);
-      setNote(r.added ? `Added ${r.added} to the shopping list.` : "Everything is already on the shopping list.");
+      setNote(addedNote(r));
     } catch (e) {
       setNote((e as Error).message);
     } finally {
@@ -234,28 +235,96 @@ function WeekShopping({ from, version }: { from: string; version: number }) {
 function Make() {
   const [list, setList] = useState<Makeable[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [planned, setPlanned] = useState<Record<string, string>>({});
   useEffect(() => {
     whatCanIMake().then(setList).catch((e: Error) => setError(e.message));
   }, []);
-  const plan = async (r: Makeable, day: string) => {
-    if (!day) return;
-    await addToPlan(day, r.id)
-      .then(() => setPlanned((p) => ({ ...p, [r.id]: day })))
-      .catch((e: Error) => setError(e.message));
-  };
   if (!list) return <p className="muted">{error ?? "Checking the pantry…"}</p>;
   return (
     <>
       <p className="muted small">Ranked by how much is already in the kitchen, going by the pantry and recent shopping.</p>
       {error && <p className="error">{error}</p>}
       {!list.length && <p className="muted">Nothing to suggest yet. Sync groceries or mark what you have in the Pantry.</p>}
+      <Suggestions list={list} />
+    </>
+  );
+}
+
+/** "today", "2 days left"... */
+export function daysText(days: number): string {
+  if (days < 0) return "past its usual time";
+  if (days === 0) return "use today";
+  return days === 1 ? "1 day left" : `${days} days left`;
+}
+
+/** Fresh food that's about to go off, and the recipes that use the most of it. */
+function UseItUp() {
+  const [data, setData] = useState<UseUp | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const load = () => useItUp().then(setData).catch((e: Error) => setError(e.message));
+  useEffect(() => void load(), []);
+  if (!data) return <p className="muted">{error ?? "Checking the pantry…"}</p>;
+  if (!data.items.length) {
+    return <p className="muted">Nothing fresh looks close to going off, going by the pantry and recent shopping.</p>;
+  }
+  const item = data.items.find((i) => i.name === picked) ?? null;
+  const recipes = item ? data.recipes.filter((r) => r.uses.includes(item.name.toLowerCase())) : data.recipes;
+  const gone = async (name: string) => {
+    setPicked(null);
+    await setPantry([{ name, status: "out" }]).catch((e: Error) => setError(e.message));
+    void load();
+  };
+  return (
+    <>
+      <p className="muted small">Fresh food you probably still have, by when it was bought and how long it usually keeps. Tap one to see just its recipes.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="use-soon">
+        {data.items.map((i) => (
+          <button
+            key={i.name}
+            className={`chip${picked === i.name ? " on" : ""}${i.days <= 0 ? " now" : ""}`}
+            aria-pressed={picked === i.name}
+            onClick={() => setPicked(picked === i.name ? null : i.name)}
+          >
+            {i.name} <span className="muted small">{daysText(i.days)}</span>
+          </button>
+        ))}
+      </div>
+      {item && (
+        <p className="small">
+          Already gone?{" "}
+          <button className="link small" onClick={() => void gone(item.name)}>
+            Mark {item.name} as out
+          </button>
+        </p>
+      )}
+      {!recipes.length && <p className="muted">None of your recipes use {item ? item.name : "these"}.</p>}
+      <Suggestions list={recipes} uses={(r) => (r as UseUp["recipes"][number]).uses} names={data.items.map((i) => i.name)} />
+    </>
+  );
+}
+
+/** Recipes to choose from, with how much of each is in the kitchen and a "Plan for…" menu. */
+function Suggestions({ list, uses, names }: { list: Makeable[]; uses?: (r: Makeable) => string[]; names?: string[] }) {
+  const [planned, setPlanned] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const plan = async (r: Makeable, day: string) => {
+    if (!day) return;
+    await addToPlan(day, r.id)
+      .then(() => setPlanned((p) => ({ ...p, [r.id]: day })))
+      .catch((e: Error) => setError(e.message));
+  };
+  const nameOf = (lower: string) => names?.find((n) => n.toLowerCase() === lower) ?? lower;
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
       <ul className="makeable">
         {list.map((r) => (
           <li key={r.id}>
             {r.hero_photo_id ? <img src={photoUrl(r.hero_photo_id)} alt="" loading="lazy" /> : <span className="thumb" />}
             <div className="body">
               <a href={`#/recipe/${encodeURIComponent(r.id)}`}>{r.starred_at ? "★ " : ""}{r.title}</a>
+              {uses && <span className="small">Uses {uses(r).map(nameOf).join(", ")}</span>}
               <div className="meter" aria-hidden="true">
                 <span style={{ width: `${Math.round((r.have / r.total) * 100)}%` }} />
               </div>

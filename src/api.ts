@@ -2,6 +2,7 @@ import type { FodmapRating, RecipeInput } from "../shared/types";
 import type { DisplayMode } from "../shared/units";
 import type { WebRecipe } from "../shared/web-recipe";
 import type { Nutrition, RecipeDraft } from "../shared/ai-recipe";
+import type { Aisle } from "../shared/shopping";
 
 export interface RecipeSummary {
   id: string;
@@ -73,6 +74,8 @@ export interface RecipeDetail {
   nutrition: Nutrition | null;
   nutrition_at: string | null;
   updated_at: string;
+  /** Set while the recipe is in the bin. */
+  deleted_at: string | null;
   rating: number | null;
   log: CookLogEntry[];
 }
@@ -168,10 +171,22 @@ export function listRecipes(params: { q?: string; tags?: string[]; fodmap?: stri
 export const listTags = () => request<Tag[]>("/api/tags");
 export const getRecipe = (id: string) => request<RecipeDetail>(`/api/recipes/${encodeURIComponent(id)}`);
 export const createRecipe = (r: RecipeInput) => request<{ id: string }>("/api/recipes", json("POST", r));
-export const updateRecipe = (id: string, r: RecipeInput) =>
+/** base_updated_at is the version that was edited: if someone has saved it since, this fails with `conflict`. */
+export const updateRecipe = (id: string, r: RecipeInput & { base_updated_at?: string }) =>
   request<{ id: string }>(`/api/recipes/${encodeURIComponent(id)}`, json("PUT", r));
 export const deleteRecipe = (id: string) =>
   request<{ ok: true }>(`/api/recipes/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export interface BinnedRecipe {
+  id: string;
+  title: string;
+  hero_photo_id: string | null;
+  deleted_at: string;
+  gone_at: string;
+}
+export const binnedRecipes = () => request<BinnedRecipe[]>("/api/recipes/bin");
+export const restoreRecipe = (id: string) => request<{ ok: true }>(`/api/recipes/${encodeURIComponent(id)}/restore`, { method: "POST" });
+export const deleteForever = (id: string) => request<{ ok: true }>(`/api/recipes/${encodeURIComponent(id)}/forever`, { method: "DELETE" });
 
 export const starRecipe = (id: string, starred: boolean) =>
   request<{ ok: true }>(`/api/recipes/${encodeURIComponent(id)}/star`, json("PUT", { starred }));
@@ -266,8 +281,9 @@ export interface ShoppingItem {
   text: string;
   name: string | null;
   done: number;
-  recipe_id: string | null;
-  recipe_title: string | null;
+  aisle: Aisle;
+  /** The recipes it's for. */
+  recipes: string[];
 }
 
 export const groceryStatus = () => request<GroceryStatus>("/api/grocery/status");
@@ -287,9 +303,20 @@ export function scanPantry(photos: Blob[]) {
   return request<{ items: { name: string; known_name: string | null }[]; provider: string }>("/api/pantry/scan", { method: "POST", body: form });
 }
 
+/** New lines on the shopping list, and lines that had an amount added. */
+export interface AddedToList {
+  added: number;
+  updated: number;
+}
+export function addedNote({ added, updated }: AddedToList): string {
+  if (!added && !updated) return "Already on the shopping list.";
+  const amounts = `the amount of ${updated} thing${updated === 1 ? "" : "s"} already there`;
+  if (!updated) return `Added ${added} to the shopping list.`;
+  return added ? `Added ${added} to the shopping list, and updated ${amounts}.` : `Updated ${amounts}.`;
+}
 export const getShopping = () => request<ShoppingItem[]>("/api/shopping");
 export const addShopping = (items: { text: string; name?: string | null; recipe_id?: string }[]) =>
-  request<{ added: number }>("/api/shopping", json("POST", { items }));
+  request<AddedToList>("/api/shopping", json("POST", { items }));
 export const tickShopping = (id: string, done: boolean) => request<{ ok: true }>(`/api/shopping/${encodeURIComponent(id)}`, json("PUT", { done }));
 export const removeShopping = (id: string) => request<{ ok: true }>(`/api/shopping/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const clearShoppingDone = () => request<{ ok: true }>("/api/shopping/done", { method: "DELETE" });
@@ -339,7 +366,14 @@ export const removeFromPlan = (id: string) => request<{ ok: true }>(`/api/plan/$
 export const planShopping = (from: string, days = 7) =>
   request<{ key: string; text: string; recipes: string[] }[]>(`/api/plan/shopping?from=${from}&days=${days}`);
 export const addPlanShopping = (from: string, days = 7) =>
-  request<{ added: number; total: number }>(`/api/plan/shopping?from=${from}&days=${days}`, { method: "POST" });
+  request<AddedToList>(`/api/plan/shopping?from=${from}&days=${days}`, { method: "POST" });
+export interface UseUp {
+  /** days left; 0 or less is past its usual time. */
+  items: { name: string; days: number; lastBought: string | null }[];
+  /** uses: lower-case names of the items each recipe uses. */
+  recipes: (Makeable & { uses: string[] })[];
+}
+export const useItUp = () => request<UseUp>("/api/plan/use-up");
 export const whatCanIMake = () => request<Makeable[]>("/api/plan/suggest");
 
 // Finding recipes on the web

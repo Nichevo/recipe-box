@@ -1,6 +1,7 @@
 import { tidyReasons } from "../../shared/tidy";
 import { Hono } from "hono";
 import type { Env } from "../env";
+import { binRecipe, deleteForGood, KEEP_DAYS, restoreRecipe } from "../bin";
 import { saveRecipe, validateRecipe, ValidationError } from "../recipe-save";
 
 export const recipes = new Hono<{ Bindings: Env }>();
@@ -13,7 +14,7 @@ recipes.get("/", async (c) => {
   const tags = c.req.queries("tag") ?? [];
   const fodmap = c.req.query("fodmap");
 
-  const where: string[] = ["r.status = 'published'"];
+  const where: string[] = ["r.status = 'published' AND r.deleted_at IS NULL"];
   const params: unknown[] = [];
 
   // Every word must be in the title or an ingredient, in any order. (Not LIKE:
@@ -62,7 +63,7 @@ recipes.get("/", async (c) => {
 recipes.get("/needs-tidy", async (c) => {
   const db = c.env.DB;
   const [r, ings, counts] = await db.batch([
-    db.prepare("SELECT id, title, notes, source_url FROM recipes WHERE status = 'published' ORDER BY title COLLATE NOCASE"),
+    db.prepare("SELECT id, title, notes, source_url FROM recipes WHERE status = 'published' AND deleted_at IS NULL ORDER BY title COLLATE NOCASE"),
     db.prepare("SELECT recipe_id, original_text, quantity FROM recipe_ingredients"),
     db.prepare(
       `SELECT r.id, (SELECT COUNT(*) FROM steps s WHERE s.recipe_id = r.id) AS steps,
@@ -87,7 +88,7 @@ recipes.get("/needs-tidy", async (c) => {
 /** GET /api/recipes/without-nutrition: recipes with ingredients but no nutrition yet. */
 recipes.get("/without-nutrition", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, title FROM recipes r WHERE status = 'published' AND nutrition IS NULL
+    `SELECT id, title FROM recipes r WHERE status = 'published' AND deleted_at IS NULL AND nutrition IS NULL
        AND EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.recipe_id = r.id) ORDER BY title COLLATE NOCASE`
   ).all<{ id: string; title: string }>();
   return c.json(results);
@@ -95,10 +96,19 @@ recipes.get("/without-nutrition", async (c) => {
 
 /** GET /api/recipes/import-keys: keys of recipes already imported, so the importer can skip them. */
 recipes.get("/import-keys", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT import_key FROM recipes WHERE import_key IS NOT NULL").all<{
+  const { results } = await c.env.DB.prepare("SELECT import_key FROM recipes WHERE import_key IS NOT NULL AND deleted_at IS NULL").all<{
     import_key: string;
   }>();
   return c.json(results.map((r) => r.import_key));
+});
+
+/** GET /api/recipes/bin: deleted recipes, latest first, with when each goes for good. */
+recipes.get("/bin", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, title, hero_photo_id, deleted_at, strftime('%Y-%m-%dT%H:%M:%fZ', deleted_at, '+${KEEP_DAYS} days') AS gone_at
+     FROM recipes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+  ).all();
+  return c.json(results);
 });
 
 /** GET /api/recipes/:id with ingredients, steps, tags and photos. */
@@ -152,7 +162,11 @@ recipes.post("/", async (c) => {
       const existing = await c.env.DB.prepare("SELECT id FROM recipes WHERE import_key = ?")
         .bind(input.import_key)
         .first<{ id: string }>();
-      if (existing) return c.json({ id: existing.id, existing: true });
+      if (existing) {
+        // Imported before and since deleted: importing it again brings it back.
+        await restoreRecipe(c.env.DB, existing.id);
+        return c.json({ id: existing.id, existing: true });
+      }
     }
     const id = crypto.randomUUID();
     await saveRecipe(c.env.DB, id, input, true);
@@ -163,13 +177,21 @@ recipes.post("/", async (c) => {
   }
 });
 
-/** PUT /api/recipes/:id: replace a recipe's contents. */
+/**
+ * PUT /api/recipes/:id: replace a recipe's contents. With base_updated_at (the
+ * version that was edited), refuses with 409 if someone has saved it since.
+ */
 recipes.put("/:id", async (c) => {
   const id = c.req.param("id");
-  const exists = await c.env.DB.prepare("SELECT 1 FROM recipes WHERE id = ?").bind(id).first();
-  if (!exists) return c.json({ error: "Not found" }, 404);
+  const saved = await c.env.DB.prepare("SELECT updated_at, deleted_at FROM recipes WHERE id = ?").bind(id).first<{ updated_at: string; deleted_at: string | null }>();
+  if (!saved) return c.json({ error: "Not found" }, 404);
+  if (saved.deleted_at) return c.json({ error: "This recipe is in the bin. Restore it first." }, 409);
   try {
-    const input = await readRecipe(c);
+    const body = await c.req.json<{ base_updated_at?: unknown }>().catch(() => null);
+    const input = validateRecipe(body);
+    if (typeof body?.base_updated_at === "string" && body.base_updated_at !== saved.updated_at) {
+      return c.json({ error: "Someone else has changed this recipe since you opened it.", conflict: true }, 409);
+    }
     await saveRecipe(c.env.DB, id, input, false);
     return c.json({ id });
   } catch (e) {
@@ -191,14 +213,21 @@ recipes.put("/:id/star", async (c) => {
   return c.json({ ok: true, starred });
 });
 
-/** DELETE /api/recipes/:id: remove a recipe and its photos. */
+/** DELETE /api/recipes/:id: put a recipe in the bin. */
 recipes.delete("/:id", async (c) => {
-  const id = c.req.param("id");
-  const { results } = await c.env.DB.prepare("SELECT r2_key FROM photos WHERE recipe_id = ?")
-    .bind(id)
-    .all<{ r2_key: string }>();
-  await c.env.DB.prepare("DELETE FROM recipes WHERE id = ?").bind(id).run();
-  if (results.length) await c.env.PHOTOS.delete(results.map((r) => r.r2_key));
+  await binRecipe(c.env.DB, c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+/** POST /api/recipes/:id/restore: take it back out of the bin. */
+recipes.post("/:id/restore", async (c) => {
+  const ok = await restoreRecipe(c.env.DB, c.req.param("id"));
+  return ok ? c.json({ ok: true }) : c.json({ error: "It isn't in the bin any more." }, 404);
+});
+
+/** DELETE /api/recipes/:id/forever: remove a recipe that's in the bin, and its photos. */
+recipes.delete("/:id/forever", async (c) => {
+  await deleteForGood(c.env, [c.req.param("id")]);
   return c.json({ ok: true });
 });
 

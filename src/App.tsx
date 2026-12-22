@@ -18,6 +18,7 @@ import { PlanPage } from "./pages/Plan";
 import { FindOnline } from "./pages/FindOnline";
 import { Fodmap } from "./pages/Fodmap";
 import { Tidy } from "./pages/Tidy";
+import { Bin } from "./pages/Bin";
 import { takeShareTarget, useRoute } from "./router";
 import { sendPending } from "./ticks";
 
@@ -125,6 +126,7 @@ export function App() {
           {route.page === "links" && <Links />}
           {route.page === "fodmap" && <Fodmap />}
           {route.page === "tidy" && <Tidy />}
+          {route.page === "bin" && <Bin />}
           {route.page === "plan" && <PlanPage key={route.tab} tab={route.tab} />}
           {route.page === "find" && <FindOnline key={route.query ?? ""} initial={route.query} />}
         </ErrorBoundary>

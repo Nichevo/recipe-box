@@ -14,13 +14,14 @@ import { fodmap } from "./routes/fodmap";
 import { applyGuide, refreshRecipeRatings } from "./fodmap";
 import { nightlySync } from "./grocery-sync";
 import { reparseIngredients } from "./reparse";
+import { emptyOldFromBin } from "./bin";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("/api/*", requireAccess);
 
 app.get("/api/health", async (c) => {
-  const row = await c.env.DB.prepare("SELECT COUNT(*) AS recipes FROM recipes").first<{
+  const row = await c.env.DB.prepare("SELECT COUNT(*) AS recipes FROM recipes WHERE deleted_at IS NULL").first<{
     recipes: number;
   }>();
   return c.json({ ok: true, recipes: row?.recipes ?? 0 });
@@ -36,7 +37,7 @@ app.get("/api/signin", (c) => {
 
 app.get("/api/tags", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT t.name, t.kind, (SELECT COUNT(*) FROM recipe_tags rt WHERE rt.tag_id = t.id) AS count
+    `SELECT t.name, t.kind, (SELECT COUNT(*) FROM recipe_tags rt JOIN recipes r ON r.id = rt.recipe_id WHERE rt.tag_id = t.id AND r.deleted_at IS NULL) AS count
      FROM tags t ORDER BY t.kind, t.name COLLATE NOCASE`
   ).all();
   return c.json(results);
@@ -66,6 +67,7 @@ export default {
   /** Nightly cron (see wrangler.jsonc): pick up new rows from the grocery sheet. */
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(nightlySync(env).catch((e) => console.error("Grocery sync failed:", e)));
+    ctx.waitUntil(emptyOldFromBin(env).catch((e) => console.error("Emptying the bin failed:", e)));
     // After an update that reads ingredient lines better, correct the saved ones (once).
     ctx.waitUntil(reparseIngredients(env.DB).catch((e) => console.error("Re-reading ingredients failed:", e)));
     // Back up to Dropbox when it's connected (errors are shown in Settings).

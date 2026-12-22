@@ -3,6 +3,7 @@ import {
   ApiError, addShopping, clearShoppingDone, getPantry, getShopping, groceryStatus, removeShopping, setPantry, syncAllGroceries, tickShopping,
   type GroceryStatus, type PantryEntry, type PantryState, type ShoppingItem
 } from "../api";
+import { AISLES } from "../../shared/shopping";
 import { sendPending, setPending, withPending } from "../ticks";
 
 export const STATE_LABEL: Record<PantryState, string> = {
@@ -52,7 +53,7 @@ function Shopping() {
     const t = text.trim();
     if (!t) return;
     setText("");
-    await addShopping([{ text: t, name: t }]).catch((e: Error) => setError(e.message));
+    await addShopping([{ text: t }]).catch((e: Error) => setError(e.message));
     void load();
   };
   const tick = async (it: ShoppingItem) => {
@@ -77,6 +78,8 @@ function Shopping() {
   if (!items) return <p className="muted">{error ?? "Loading…"}</p>;
   const open = items.filter((i) => !i.done);
   const done = items.filter((i) => i.done);
+  const groups: [string, ShoppingItem[]][] = AISLES.map((a): [string, ShoppingItem[]] => [a, open.filter((i) => (i.aisle ?? "Other") === a)]).filter(([, l]) => l.length);
+  if (done.length) groups.push(["Ticked off", done]);
   return (
     <>
       <form
@@ -91,14 +94,17 @@ function Shopping() {
       </form>
       {error && <p className="error">{error}</p>}
       {!items.length && <p className="muted">Nothing on the list. Add missing ingredients from a recipe, or type them here.</p>}
+      {groups.map(([group, list]) => (
+      <div key={group}>
+      <h3 className="pantry-group">{group}</h3>
       <ul className="check-list">
-        {[...open, ...done].map((it) => (
+        {list.map((it) => (
           <li key={it.id} className={it.done ? "done" : ""}>
             <label>
               <input type="checkbox" checked={!!it.done} onChange={() => void tick(it)} />
               <span>
                 {it.text}
-                {it.recipe_title && <span className="muted small"> · for {it.recipe_title}</span>}
+                {!!it.recipes?.length && <span className="muted small"> · for {it.recipes.join(", ")}</span>}
               </span>
             </label>
             <button
@@ -114,6 +120,8 @@ function Shopping() {
           </li>
         ))}
       </ul>
+      </div>
+      ))}
       {done.length > 0 && (
         <>
           <p className="muted small">Ticked items are marked as in the pantry.</p>
