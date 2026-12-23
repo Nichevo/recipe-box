@@ -92,6 +92,16 @@ export const SIGN_IN_EVENT = "recipe-box:sign-in";
 /** A real page load through the sign-in, which then comes back to the app. */
 export const SIGN_IN_URL = "/api/signin";
 
+/**
+ * Fired with the time a saved copy was made (detail: ISO string, or "" if unknown)
+ * when an answer came from this device instead of the server, and with detail
+ * null when the server answers again. A saved recipe list can be missing recipes
+ * added on other devices since, so the app says so.
+ */
+export const SAVED_COPY_EVENT = "recipe-box:saved-copy";
+const announceSaved = (savedAt: string | null) =>
+  window.dispatchEvent(new CustomEvent(SAVED_COPY_EVENT, { detail: savedAt }));
+
 const announce = (expired: boolean) => window.dispatchEvent(new CustomEvent(SIGN_IN_EVENT, { detail: expired }));
 
 export type Session = "ok" | "expired" | "unreachable";
@@ -135,7 +145,17 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin", ...init }).catch(() => null);
   const body: unknown = res ? await res.json().catch(() => null) : null;
-  if (res?.ok && body !== null) return body as T;
+  if (res?.ok && body !== null) {
+    if (res.headers.get("X-Saved-Copy")) {
+      const date = new Date(res.headers.get("Date") ?? "");
+      announceSaved(Number.isNaN(date.getTime()) ? "" : date.toISOString());
+      // Find out why the server didn't answer, so an expired sign-in shows its bar.
+      if (navigator.onLine) void checkSession();
+    } else if (res.headers.get("Content-Type")?.includes("json")) {
+      announceSaved(null);
+    }
+    return body as T;
+  }
   if (res?.status === 401) {
     announce(true);
     throw new ApiError("Your sign-in has expired. Sign in again to keep going.", false, body);

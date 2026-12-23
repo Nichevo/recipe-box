@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ErrorBoundary } from "./ErrorBoundary";
 import type { DisplayMode } from "../shared/units";
-import { checkSession, getSettings, putSettings, SIGN_IN_EVENT, SIGN_IN_URL } from "./api";
+import { checkSession, getSettings, putSettings, SAVED_COPY_EVENT, SIGN_IN_EVENT, SIGN_IN_URL } from "./api";
 import { AddChooser } from "./pages/AddChooser";
 import { Browse } from "./pages/Browse";
 import { EditRecipe } from "./pages/EditRecipe";
@@ -42,6 +42,13 @@ export function App() {
   const route = useRoute();
   const [units, setUnits] = useState<DisplayMode>(readLocalUnits);
   const [signIn, setSignIn] = useState(false);
+  const [savedCopy, setSavedCopy] = useState<string | null>(null);
+
+  useEffect(() => {
+    const show = (e: Event) => setSavedCopy((e as CustomEvent<string | null>).detail);
+    window.addEventListener(SAVED_COPY_EVENT, show);
+    return () => window.removeEventListener(SAVED_COPY_EVENT, show);
+  }, []);
 
   useEffect(() => {
     const show = (e: Event) => setSignIn((e as CustomEvent<boolean>).detail);
@@ -103,10 +110,25 @@ export function App() {
     <div className="app">
       {signIn && (
         <div className="signin-bar" role="alert">
-          <span>Your sign-in has expired. Recipe edits are kept.</span>
+          <span>
+            Your sign-in has expired
+            {savedCopy !== null ? ", so this is the copy saved on this device and may be missing new recipes" : ""}. Recipe
+            edits are kept.
+          </span>
           <a className="button" href={`${SIGN_IN_URL}?to=${encodeURIComponent(location.hash)}`}>
             Sign in again
           </a>
+        </div>
+      )}
+      {savedCopy !== null && !signIn && (
+        <div className="signin-bar" role="status">
+          <span>
+            Showing the copy saved on this device{savedCopy ? ` (${savedWhen(savedCopy)})` : ""}. Recipes added on
+            other devices since then won't show here until the app reaches the server again.
+          </span>
+          <button type="button" className="button" onClick={() => location.reload()}>
+            Try again
+          </button>
         </div>
       )}
       <main className="content">
@@ -139,4 +161,12 @@ export function App() {
       </nav>
     </div>
   );
+}
+
+function savedWhen(iso: string): string {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? `from ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} today`
+    : `from ${d.toLocaleDateString([], { month: "short", day: "numeric" })}`;
 }
