@@ -16,6 +16,22 @@ const notSaved = {
     })
 };
 
+/**
+ * Marks an answer that came from the copy saved on this device rather than from
+ * the server (no signal, a slow network, or an expired sign-in), so the app can
+ * say so instead of showing an old recipe list as if it were current. The
+ * response keeps the server's Date header, which says when the copy was saved.
+ * Copied into the service worker like notSaved above.
+ */
+const markSaved = {
+  cachedResponseWillBeUsed: async ({ cachedResponse }: { cachedResponse?: Response }) => {
+    if (!cachedResponse) return cachedResponse;
+    const headers = new Headers(cachedResponse.headers);
+    headers.set("X-Saved-Copy", "1");
+    return new Response(cachedResponse.body, { status: cachedResponse.status, statusText: cachedResponse.statusText, headers });
+  }
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -62,7 +78,7 @@ export default defineConfig({
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
               matchOptions: { ignoreVary: true },
-              plugins: [notSaved]
+              plugins: [markSaved, notSaved]
             }
           },
           {
@@ -75,7 +91,7 @@ export default defineConfig({
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
               matchOptions: { ignoreVary: true },
-              plugins: [notSaved]
+              plugins: [markSaved, notSaved]
             }
           },
           {

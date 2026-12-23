@@ -12,10 +12,28 @@ export function Browse() {
   const [carbs, setCarbs] = useState("");
   const [recipes, setRecipes] = useState<RecipeSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped to fetch the list again when the app comes back to the front or back
+  // online: an app left open shows recipes added on other devices only after this.
+  const [fresh, setFresh] = useState(0);
+
+  useEffect(() => {
+    let hiddenAt = 0;
+    const seen = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (Date.now() - hiddenAt > 30_000) setFresh((n) => n + 1);
+    };
+    const online = () => setFresh((n) => n + 1);
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("online", online);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("online", online);
+    };
+  }, []);
 
   useEffect(() => {
     listTags().then(setTags).catch(() => setTags([]));
-  }, []);
+  }, [fresh]);
 
   useEffect(() => {
     // Ignore answers to an earlier search that arrive after a newer one was started.
@@ -49,7 +67,7 @@ export function Browse() {
       live = false;
       clearTimeout(t);
     };
-  }, [q, selected, course, cuisine, fodmap, carbs]);
+  }, [q, selected, course, cuisine, fodmap, carbs, fresh]);
 
   const toggle = (name: string) =>
     setSelected((s) => (s.includes(name) ? s.filter((x) => x !== name) : [...s, name]));
