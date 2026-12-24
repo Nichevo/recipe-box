@@ -66,7 +66,10 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        // /cdn-cgi/ is Cloudflare's own: the Access sign-in hands its token back at
+        // /cdn-cgi/access/authorized, and answering that from the saved app would
+        // drop the sign-in and leave a used token in the address bar.
+        navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
         runtimeCaching: [
           {
             // Recipe data: always fresh when online, cached copy when offline.
