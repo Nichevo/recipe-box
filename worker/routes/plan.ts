@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { addDays, combineShopping, scaledText, type PlannedIngredient } from "../../shared/plan";
+import { addDays, cleanNote, combineShopping, isMeal, MEALS, scaledText, type Meal, type PlannedIngredient } from "../../shared/plan";
 import type { ShoppingPart } from "../../shared/shopping";
 import type { Env } from "../env";
 import { kitchenFor, useItUp, whatCanIMake } from "../kitchen";
@@ -14,9 +14,11 @@ const IN_KITCHEN = new Set(["have", "likely", "staple"]);
 interface PlanEntry {
   id: string;
   day: string;
-  recipe_id: string;
+  meal: Meal;
+  recipe_id: string | null; // null for a typed entry
+  note: string | null;
   servings: number | null;
-  title: string;
+  title: string; // the recipe's title, or the typed note
   hero_photo_id: string | null;
   recipe_servings: number | null;
 }
@@ -27,11 +29,16 @@ function range(c: { req: { query: (k: string) => string | undefined } }) {
   return DAY.test(from) ? { from, to: addDays(from, days - 1) } : null;
 }
 
+const MEAL_ORDER = `CASE m.meal ${MEALS.map((m, i) => `WHEN '${m}' THEN ${i}`).join(" ")} END`;
+
 async function entries(db: D1Database, from: string, to: string) {
   const { results } = await db
     .prepare(
-      `SELECT m.id, m.day, m.recipe_id, m.servings, r.title, r.hero_photo_id, r.servings AS recipe_servings
-       FROM meal_plan m JOIN recipes r ON r.id = m.recipe_id AND r.deleted_at IS NULL WHERE m.day BETWEEN ? AND ? ORDER BY m.day, m.created_at`
+      `SELECT m.id, m.day, m.meal, m.recipe_id, m.note, m.servings, coalesce(r.title, m.note) AS title, r.hero_photo_id,
+              r.servings AS recipe_servings
+       FROM meal_plan m LEFT JOIN recipes r ON r.id = m.recipe_id AND r.deleted_at IS NULL
+       WHERE m.day BETWEEN ? AND ? AND (m.recipe_id IS NULL OR r.id IS NOT NULL)
+       ORDER BY m.day, ${MEAL_ORDER}, m.created_at`
     )
     .bind(from, to)
     .all<PlanEntry>();
@@ -54,9 +61,10 @@ plan.get("/use-up", async (c) => c.json(await useItUp(c.env.DB)));
 /** The ingredients still needed for the planned meals. */
 async function needed(db: D1Database, from: string, to: string) {
   const list = await entries(db, from, to);
-  const kitchen = await kitchenFor(db, [...new Set(list.map((e) => e.recipe_id))]);
+  const kitchen = await kitchenFor(db, [...new Set(list.flatMap((e) => (e.recipe_id ? [e.recipe_id] : [])))]);
   const items: (PlannedIngredient & { plan_id: string; recipe_id: string })[] = [];
   for (const e of list) {
+    if (!e.recipe_id) continue; // typed entries have nothing to buy
     const factor = e.servings && e.recipe_servings ? e.servings / e.recipe_servings : 1;
     for (const { row, k } of kitchen.get(e.recipe_id) ?? []) {
       if (!k.name || IN_KITCHEN.has(k.state)) continue;
@@ -107,29 +115,42 @@ function readServings(v: unknown): number | null | undefined {
   return typeof v === "number" && v > 0 && v <= 100 ? v : undefined;
 }
 
-/** POST /api/plan { day, recipe_id, servings? } */
+/** POST /api/plan { day, meal?, recipe_id, servings? } or { day, meal?, note } for a meal with no recipe. */
 plan.post("/", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   if (typeof body.day !== "string" || !DAY.test(body.day)) return c.json({ error: "Pick a day" }, 400);
+  const meal = isMeal(body.meal) ? body.meal : "dinner";
+  const id = crypto.randomUUID();
+  if (body.recipe_id === undefined || body.recipe_id === null) {
+    const note = cleanNote(body.note);
+    if (!note) return c.json({ error: "Pick a recipe or type what's planned" }, 400);
+    await c.env.DB.prepare("INSERT INTO meal_plan (id, day, meal, note) VALUES (?, ?, ?, ?)").bind(id, body.day, meal, note).run();
+    return c.json({ id });
+  }
   if (typeof body.recipe_id !== "string") return c.json({ error: "Pick a recipe" }, 400);
   const exists = await c.env.DB.prepare("SELECT id FROM recipes WHERE id = ? AND deleted_at IS NULL").bind(body.recipe_id).first();
   if (!exists) return c.json({ error: "Recipe not found" }, 404);
-  const id = crypto.randomUUID();
-  await c.env.DB.prepare("INSERT INTO meal_plan (id, day, recipe_id, servings) VALUES (?, ?, ?, ?)")
-    .bind(id, body.day, body.recipe_id, readServings(body.servings) ?? null)
+  await c.env.DB.prepare("INSERT INTO meal_plan (id, day, meal, recipe_id, servings) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, body.day, meal, body.recipe_id, readServings(body.servings) ?? null)
     .run();
   return c.json({ id });
 });
 
-/** PUT /api/plan/:id { day?, servings? } */
+/** PUT /api/plan/:id { day?, meal?, servings?, note? } (note only changes a typed entry) */
 plan.put("/:id", async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const day = typeof body.day === "string" && DAY.test(body.day) ? body.day : null;
+  const meal = isMeal(body.meal) ? body.meal : null;
   const servings = readServings(body.servings);
+  const note = body.note === undefined ? null : cleanNote(body.note);
+  if (body.note !== undefined && !note) return c.json({ error: "Type what's planned, or remove it" }, 400);
   const row = await c.env.DB.prepare(
-    `UPDATE meal_plan SET day = coalesce(?, day), servings = CASE WHEN ? THEN ? ELSE servings END WHERE id = ? RETURNING id`
+    `UPDATE meal_plan SET day = coalesce(?, day), meal = coalesce(?, meal),
+       servings = CASE WHEN ? THEN ? ELSE servings END,
+       note = CASE WHEN recipe_id IS NULL THEN coalesce(?, note) ELSE note END
+     WHERE id = ? RETURNING id`
   )
-    .bind(day, servings !== undefined ? 1 : 0, servings ?? null, c.req.param("id"))
+    .bind(day, meal, servings !== undefined ? 1 : 0, servings ?? null, note, c.req.param("id"))
     .first();
   return row ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404);
 });

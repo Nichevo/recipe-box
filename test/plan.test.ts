@@ -30,3 +30,44 @@ describe("weeks", () => {
     expect(addDays("2026-11-30", 2)).toBe("2026-12-02");
   });
 });
+
+describe("plan entries with meals and typed notes", async () => {
+  const { plan } = await import("../worker/routes/plan");
+  const { fakeD1 } = await import("./fake-d1");
+  const setup = () => {
+    const f = fakeD1();
+    f.sqlite.exec("INSERT INTO recipes (id, title, servings) VALUES ('r1', 'Soup', 4)");
+    f.sqlite.exec("INSERT INTO items (id, name) VALUES ('onion', 'onion'); INSERT INTO recipe_ingredients (id, recipe_id, position, original_text, item_id, quantity) VALUES ('i1', 'r1', 0, '2 onions', 'onion', 2)");
+    const env = { DB: f.d1 } as never;
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await plan.request(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }, env);
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    return { call };
+  };
+
+  it("keeps typed meals and recipes in meal order, and only shops for recipes", async () => {
+    const { call } = setup();
+    expect((await call("POST", "/", { day: "2026-12-28", meal: "dinner", recipe_id: "r1" })).status).toBe(200);
+    expect((await call("POST", "/", { day: "2026-12-28", meal: "breakfast", note: "  Fruit \n" })).status).toBe(200);
+    expect((await call("POST", "/", { day: "2026-12-29", note: "Out to dinner" })).status).toBe(200);
+    const week = (await call("GET", "/?from=2026-12-28&days=7")).body;
+    expect(week.map((e: any) => [e.day, e.meal, e.title, e.recipe_id])).toEqual([
+      ["2026-12-28", "breakfast", "Fruit", null],
+      ["2026-12-28", "dinner", "Soup", "r1"],
+      ["2026-12-29", "dinner", "Out to dinner", null]
+    ]);
+    const shop = (await call("GET", "/shopping?from=2026-12-28&days=7")).body;
+    expect(shop.flatMap((l: any) => l.recipes)).toEqual(["Soup"]);
+  });
+
+  it("needs a recipe or some words, and lets a typed meal be reworded and moved", async () => {
+    const { call } = setup();
+    expect((await call("POST", "/", { day: "2026-12-28", note: "   " })).status).toBe(400);
+    const id = (await call("POST", "/", { day: "2026-12-28", meal: "lunch", note: "Leftovers" })).body.id;
+    expect((await call("PUT", `/${id}`, { note: "Leftover soup", meal: "snack", day: "2026-12-30" })).status).toBe(200);
+    expect((await call("PUT", `/${id}`, { note: "" })).status).toBe(400);
+    const [e] = (await call("GET", "/?from=2026-12-28&days=7")).body;
+    expect([e.day, e.meal, e.title]).toEqual(["2026-12-30", "snack", "Leftover soup"]);
+  });
+});

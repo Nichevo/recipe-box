@@ -76,3 +76,15 @@ export function addDays(d: string, n: number): string {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 }
+
+/** The meal slots of a day, in order. */
+export const MEALS = ["breakfast", "lunch", "dinner", "snack"] as const;
+export type Meal = (typeof MEALS)[number];
+export const isMeal = (v: unknown): v is Meal => typeof v === "string" && (MEALS as readonly string[]).includes(v);
+
+/** A typed plan entry ("Out to dinner"): trimmed, single line, not too long. Null when there's nothing to keep. */
+export function cleanNote(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(/\s+/g, " ").trim().slice(0, 120);
+  return s || null;
+}

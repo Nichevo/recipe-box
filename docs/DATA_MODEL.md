@@ -15,7 +15,7 @@ grocery purchases and has one latest price.
 | `photos` | Every image (hero, step, original book page) stored in R2 |
 | `purchases` | Food lines synced from the grocery log |
 | `pantry` | Manual overrides: have / out / always have |
-| `meal_plan` | Recipes planned for a day, and for how many |
+| `meal_plan` | What is planned for each meal of a day: a recipe (and for how many) or a typed note such as "Out to dinner" |
 | `shopping_items` | The shopping list. `parts` (JSON) holds the amount each recipe, planned meal or person asked for, so a line can add them up |
 | `settings` | App settings such as AI provider switches and unit display |
 

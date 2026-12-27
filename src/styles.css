@@ -325,3 +325,40 @@ select.chip { appearance: auto; }
 /* --- Use it up --- */
 .use-soon { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .use-soon .chip.now { border-color: #c0392b88; }
+
+/* --- Meal plan: meal slots, typed meals, week grid (iPad and Mac) --- */
+.plan-page { --breakfast: #4f8a5b; --lunch: #c8913a; --dinner: #5a7398; --snack: #9a7a64; }
+.content:has(.plan-page) { max-width: 1280px; }
+.plan-page:has(.plan-grid) { max-width: none; }
+.week-title { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.plan-grid { display: grid; grid-template-columns: 92px repeat(7, minmax(0, 1fr)); gap: 8px; }
+.grid-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.grid-day strong { font-size: 1.4rem; color: var(--text); letter-spacing: 0; }
+.grid-day.today strong { background: var(--accent); color: var(--bg); border-radius: 999px; min-width: 2em; text-align: center; }
+.grid-meal { font-size: 0.8rem; color: var(--muted); padding-top: 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+.plan-cell { display: flex; flex-direction: column; gap: 6px; min-height: 96px; border-radius: 10px; }
+.plan-cell.today { background: var(--tint); }
+.plan-card { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-left: 4px solid var(--dinner); border-radius: 8px; padding: 6px; background: var(--bg); cursor: grab; }
+.plan-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: var(--tint); }
+.plan-card .title { color: inherit; text-decoration: none; font-size: 0.85rem; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-card.typed .title { font-size: 1rem; font-weight: 600; padding: 4px 0; }
+.card-foot { display: flex; justify-content: space-between; align-items: center; }
+.link.more { text-decoration: none; font-size: 1.1rem; padding: 0 4px; line-height: 1; }
+.meal { border-left: 4px solid transparent; padding-left: 6px; }
+.m-breakfast { border-left-color: var(--breakfast); }
+.m-lunch { border-left-color: var(--lunch); }
+.m-dinner { border-left-color: var(--dinner); }
+.m-snack { border-left-color: var(--snack); }
+.slot-add { border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 8px; min-height: 36px; flex: 1; cursor: pointer; font-size: 1.2rem; }
+.plan-cell:has(.plan-card) .slot-add { flex: none; min-height: 28px; opacity: 0.6; }
+.slot-add:hover { border-color: var(--accent); color: var(--accent); opacity: 1; }
+.meal-name { display: flex; flex-direction: column; min-width: 0; }
+.chips.tight { margin: 0; }
+.sheet-backdrop { position: fixed; inset: 0; background: #0006; display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
+.sheet { background: var(--bg); width: 100%; max-width: 560px; max-height: 85dvh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.sheet .picker { margin-top: 0; }
+.sheet select, .sheet input:not(.search) { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+@media (min-width: 900px) {
+  .sheet-backdrop { align-items: center; }
+  .sheet { border-radius: 16px; }
+}
