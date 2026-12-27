@@ -3,6 +3,7 @@ import type { DisplayMode } from "../shared/units";
 import type { WebRecipe } from "../shared/web-recipe";
 import type { Nutrition, RecipeDraft } from "../shared/ai-recipe";
 import type { Aisle } from "../shared/shopping";
+import type { Meal } from "../shared/plan";
 
 export interface RecipeSummary {
   id: string;
@@ -359,9 +360,11 @@ export const ingredientLinks = () =>
 export interface PlanEntry {
   id: string;
   day: string;
-  recipe_id: string;
+  meal: Meal;
+  recipe_id: string | null; // null for a typed entry such as "Out to dinner"
+  note: string | null;
   servings: number | null;
-  title: string;
+  title: string; // the recipe's title, or the typed note
   hero_photo_id: string | null;
   recipe_servings: number | null;
 }
@@ -378,9 +381,12 @@ export interface Makeable {
   cost: number | null;
 }
 export const getPlan = (from: string, days = 7) => request<PlanEntry[]>(`/api/plan?from=${from}&days=${days}`);
-export const addToPlan = (day: string, recipe_id: string, servings?: number | null) =>
-  request<{ id: string }>("/api/plan", json("POST", { day, recipe_id, servings }));
-export const updatePlan = (id: string, p: { day?: string; servings?: number | null }) =>
+export const addToPlan = (day: string, recipe_id: string, servings?: number | null, meal?: Meal) =>
+  request<{ id: string }>("/api/plan", json("POST", { day, recipe_id, servings, meal }));
+/** A meal with no recipe: "Out to dinner", "Leftovers", "Fruit". */
+export const addNoteToPlan = (day: string, meal: Meal, note: string) =>
+  request<{ id: string }>("/api/plan", json("POST", { day, meal, note }));
+export const updatePlan = (id: string, p: { day?: string; meal?: Meal; servings?: number | null; note?: string }) =>
   request<{ ok: true }>(`/api/plan/${encodeURIComponent(id)}`, json("PUT", p));
 export const removeFromPlan = (id: string) => request<{ ok: true }>(`/api/plan/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const planShopping = (from: string, days = 7) =>
